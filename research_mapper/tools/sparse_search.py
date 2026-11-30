@@ -1,13 +1,12 @@
 import logging
 from typing import Annotated
 
-from destiny_sdk.search import AnnotationFilter
-
 from research_mapper.config import get_destiny_client
 from research_mapper.destiny import evidence_from_destiny_reference
 from research_mapper.models.common import EvidencePage, RetrievalPageResult
 from research_mapper.models.sparse_search import MAX_RETRIEVABLE, LuceneQuery
-from research_mapper.taxonomy import COMMUNITY_ANNOTATION_LABELS, RepoCommunity
+from research_mapper.taxonomy import RepoCommunity
+from research_mapper.tools.reference_ids import community_filter
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +23,7 @@ def search_references(
     page: Annotated[int, "The page number of the results to retrieve."] = 1,
 ) -> EvidencePage:
     """Search the DESTINY evidence repository for references, scoped to a single
-    repository community via its domain-inclusion annotation.
+    repository community via its domain-inclusion annotation, or to none for ALL.
     Returns a page of matching references, plus total-match metadata."""
     logger.debug(
         "search_references(query=%s, community=%s, start_year=%s, end_year=%s, sort=%s, page=%s)",
@@ -41,12 +40,7 @@ def search_references(
         query=query.query,
         start_year=start_year,
         end_year=end_year,
-        annotations=[
-            AnnotationFilter(
-                scheme="domain-inclusion",
-                label=COMMUNITY_ANNOTATION_LABELS[community],
-            )
-        ],
+        annotations=[scope] if (scope := community_filter(community)) else None,
         sort=sort,
         page=page,
     )

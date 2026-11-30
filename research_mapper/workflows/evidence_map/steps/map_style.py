@@ -9,6 +9,7 @@ from pydantic import BaseModel
 from research_mapper.engine.context import StepContext
 from research_mapper.engine.registry import Step
 from research_mapper.engine.views import AskSpec
+from research_mapper.taxonomy import RepoCommunity, has_taxonomy
 
 
 class MapStyle(StrEnum):
@@ -51,7 +52,10 @@ class ChooseMapStyle(Step[ChooseMapStyleParams, StepContext]):
     Params: ClassVar[builtins.type[BaseModel]] = ChooseMapStyleParams
 
     def run(self, ctx: StepContext, params: ChooseMapStyleParams) -> dict:
-        """Record which map the user wants."""
+        """Record which map the user wants, or the suggested map if it's the only one."""
+        if not has_taxonomy(RepoCommunity(ctx.research_session.community)):
+            # Without a taxonomy there is nothing to choose between.
+            return {"style": MapStyle.SUGGESTED}
         chosen = ctx.ask(
             "map_style",
             AskSpec(

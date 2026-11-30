@@ -16,8 +16,10 @@ logger = logging.getLogger(__name__)
 IDS_TIMEOUT = 60
 
 
-def community_filter(community: RepoCommunity) -> AnnotationFilter:
-    """The annotation scoping a search to one repository community."""
+def community_filter(community: RepoCommunity) -> AnnotationFilter | None:
+    """The annotation scoping a search to one repository community; None for ALL."""
+    if community not in COMMUNITY_ANNOTATION_LABELS:
+        return None
     return AnnotationFilter(
         scheme="domain-inclusion", label=COMMUNITY_ANNOTATION_LABELS[community]
     )
@@ -41,10 +43,9 @@ def search_reference_ids(
     :param concepts: concept IRI filters, AND'd across entries and OR'd within one
     :param sort: the field to sort by, "-" first for descending; relevance if omitted
     """
-    params: dict[str, object] = {
-        "q": query,
-        "annotation": [str(community_filter(community))],
-    }
+    params: dict[str, object] = {"q": query}
+    if (scope := community_filter(community)) is not None:
+        params["annotation"] = [str(scope)]
     if concepts:
         params["concept"] = [
             concept if isinstance(concept, str) else ",".join(concept)

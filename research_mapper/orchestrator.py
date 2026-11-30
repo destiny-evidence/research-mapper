@@ -137,7 +137,11 @@ class ResearchMappingOrchestrator:
         # Asked here, immediately before mapping, rather than upfront alongside search
         # mode/community — search or screening may leave nothing to map, at which point
         # this question would have been asked (and answered) for nothing.
-        mapping_mode = self._select_mapping_mode()
+        mapping_mode = (
+            self._select_mapping_mode()
+            if taxonomy.has_taxonomy(community)
+            else MappingMode.SUGGESTED
+        )
         evidence_map = self._map_evidence(
             user_query, filtered_evidence, mapping_mode, community
         )

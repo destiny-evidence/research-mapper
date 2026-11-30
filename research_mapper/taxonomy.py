@@ -18,6 +18,9 @@ class RepoCommunity(StrEnum):
     DESTINY = auto()
     HPV = auto()
     ESEA = auto()
+    # Every community at once: no domain filter and, with no vocabulary of its own,
+    # no taxonomy to search or map by.
+    ALL = auto()
 
 
 _VOCAB_URLS: dict[RepoCommunity, str] = {
@@ -33,6 +36,28 @@ COMMUNITY_ANNOTATION_LABELS: dict[RepoCommunity, str] = {
     RepoCommunity.HPV: "hpv",
     RepoCommunity.ESEA: "jacobs-education",
 }
+
+
+def has_taxonomy(community: RepoCommunity) -> bool:
+    """Whether a community has a vocabulary to search and map by."""
+    return community in _VOCAB_URLS
+
+
+class NoTaxonomy(Exception):
+    """A taxonomy step was asked of a session whose community has no vocabulary."""
+
+    def __init__(self, community: RepoCommunity):
+        super().__init__(
+            f"the {community} community has no taxonomy, so it can only be searched "
+            "by query and mapped along suggested dimensions"
+        )
+
+
+def require_taxonomy(community: RepoCommunity) -> RepoCommunity:
+    """The community, if it has a vocabulary; NoTaxonomy if it hasn't."""
+    if not has_taxonomy(community):
+        raise NoTaxonomy(community)
+    return community
 
 
 class TaxonomyFetchError(Exception):

@@ -16,7 +16,7 @@ from research_mapper.orchestrator import (
     ResearchMappingOrchestrator,
     SearchMode,
 )
-from research_mapper.taxonomy import RepoCommunity
+from research_mapper.taxonomy import RepoCommunity, has_taxonomy
 from research_mapper.ui.tui import TerminalUI
 
 _SEARCH_MODE_LABELS = {
@@ -28,6 +28,7 @@ _COMMUNITY_LABELS = {
     RepoCommunity.DESTINY: "Climate and Health (DESTINY)",
     RepoCommunity.HPV: "HPV Vaccine Delivery",
     RepoCommunity.ESEA: "Education (ESEA)",
+    RepoCommunity.ALL: "All communities (search by query only)",
 }
 
 logger = logging.getLogger(__name__)
@@ -89,7 +90,7 @@ def _select_community(tui: TerminalUI) -> RepoCommunity:
     return tui.select_one(
         list(RepoCommunity),
         label=lambda community: _COMMUNITY_LABELS[community],
-        title="Which community's taxonomy?",
+        title="Which community?",
     )
 
 
@@ -134,7 +135,10 @@ def main() -> None:
     )
 
     community = _select_community(tui)
-    search_modes = _select_search_modes(tui)
+    # Without a taxonomy, searching by query is the only mode there is.
+    search_modes = (
+        _select_search_modes(tui) if has_taxonomy(community) else {SearchMode.SPARSE}
+    )
 
     query = args.query or tui.prompt_user("How can I help?")
     logger.info("Running Research Mapping Agent for query: %s", query)

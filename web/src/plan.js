@@ -80,6 +80,12 @@ export function planFor({ mode = "both" } = {}, mapTail = null, asked = true) {
 
 export const MAP_STYLE_STEP = "choose_map_style";
 
+/** Communities with no vocabulary: searched by query, mapped by suggestion. */
+const WITHOUT_TAXONOMY = new Set(["all"]);
+
+export const hasTaxonomy = (community) =>
+  !WITHOUT_TAXONOMY.has(String(community ?? "").toLowerCase());
+
 /** Which map this session is building. */
 export function tailOf(operations = []) {
   const chosen = (

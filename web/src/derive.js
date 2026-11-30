@@ -1,6 +1,12 @@
 // Pure functions over API payloads.
 
-import { MAP_STYLE_STEP, MAP_TAILS, planFor, tailOf } from "./plan.js";
+import {
+  MAP_STYLE_STEP,
+  MAP_TAILS,
+  hasTaxonomy,
+  planFor,
+  tailOf,
+} from "./plan.js";
 
 /** Newest operation per step type. */
 export function byType(operations) {
@@ -107,8 +113,10 @@ export function summarise(operation) {
 
 export function steps({ session, operations = [] }) {
   const newest = byType(operations);
-  const tail = tailOf(operations);
-  const asked = Boolean(newest[MAP_STYLE_STEP]) || !tail;
+  // Without a taxonomy there is only the suggested map, so nothing to ask.
+  const taxonomy = !session || hasTaxonomy(session.community);
+  const tail = taxonomy ? tailOf(operations) : "suggested";
+  const asked = taxonomy && (Boolean(newest[MAP_STYLE_STEP]) || !tail);
   return planFor(session?.params, tail, asked).map((step) => {
     const operation = newest[step.type];
     const questions = operation?.pending_questions ?? [];

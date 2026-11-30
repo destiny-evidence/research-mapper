@@ -43,6 +43,20 @@ def test_search_references_returns_evidence(mock_destiny_client, mock_reference)
     assert result.is_total_lower_bound is False
 
 
+def test_search_references_over_every_community_sends_no_domain_filter(
+    mock_destiny_client,
+):
+    with patch(
+        "research_mapper.tools.sparse_search.get_destiny_client",
+        return_value=mock_destiny_client,
+    ):
+        search_references(
+            query=LuceneQuery(query="malaria"), community=RepoCommunity.ALL
+        )
+
+    assert mock_destiny_client.search.call_args.kwargs["annotations"] is None
+
+
 def test_search_references_passes_args(mock_destiny_client):
     with patch(
         "research_mapper.tools.sparse_search.get_destiny_client",

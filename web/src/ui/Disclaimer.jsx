@@ -48,8 +48,8 @@ const SECTIONS = [
     body: [
       <>
         <Link to={LINKS.repository}>
-          One community within the broader evidence repository, chosen when you
-          ask the question.
+          One community within the broader evidence repository, or all of it,
+          chosen when you ask the question.
         </Link>
       </>,
       <>It screens on titles and abstracts, not the full text.</>,

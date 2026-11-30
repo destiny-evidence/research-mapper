@@ -23,6 +23,7 @@ from research_mapper.taxonomy import (
     RepoCommunity,
     build_concept_index,
     get_graph,
+    require_taxonomy,
 )
 from research_mapper.workflows.evidence_map import artifacts
 
@@ -50,7 +51,7 @@ class GenerateConceptFilters(Step[GenerateConceptFiltersParams, StepContext]):
 
     def run(self, ctx: StepContext, params: GenerateConceptFiltersParams) -> dict:
         """Run the agent to a set of concept filters, resolved to IRIs."""
-        community = RepoCommunity(ctx.research_session.community)
+        community = require_taxonomy(RepoCommunity(ctx.research_session.community))
         graph = get_graph(community)
         indexed = build_concept_index(graph)
         generator = TaxonomyConceptFilterGenerator()

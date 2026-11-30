@@ -94,4 +94,8 @@ export function listReferences(
 
 export const getMap = (sessionId) => request(`/sessions/${sessionId}/map/`);
 
+/** A search query's total and first results in the session's community. */
+export const runQuery = (sessionId, q) =>
+  request(`/sessions/${sessionId}/search/?${new URLSearchParams({ q })}`);
+
 export const getConfig = () => request("/config");

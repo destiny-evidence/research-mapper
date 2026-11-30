@@ -236,7 +236,16 @@ input, textarea, select {
   padding: 10px 11px;
   font-family: var(--mono);
   font-size: 11.5px; line-height: 1.6; color: var(--text);
+  max-width: 88ch;
 }
+.reasoning-text p { margin: 0 0 6px; }
+.reasoning-text p:last-child { margin-bottom: 0; }
+.reasoning-text strong { color: var(--ink); font-weight: 600; }
+.reasoning-steps { margin: 0; padding-left: 22px; }
+.reasoning-steps li { margin-bottom: 10px; }
+.reasoning-steps li:last-child { margin-bottom: 0; }
+.reasoning-steps li::marker { color: var(--faint); }
+.reasoning-title { color: var(--ink); font-weight: 600; margin-bottom: 2px; }
 
 /* shared bits ------------------------------------------------------------- */
 .bar { height: 4px; background: var(--chip); max-width: 560px; overflow: hidden; }
@@ -504,3 +513,33 @@ input, textarea, select {
   text-align: left; vertical-align: top; line-height: 1.5;
 }
 .policy-table th { background: var(--tint); color: var(--ink); font-weight: 600; }
+
+/* Search queries, and choosing how many of each one's results to take. */
+.query-row { padding: 9px 0; border-bottom: 1px solid var(--hair); }
+.query-head { display: flex; align-items: baseline; gap: 12px; }
+.query-text { font-size: 12px; color: var(--ink); line-height: 1.5; }
+.query-text.removed { color: var(--faint); text-decoration: line-through; }
+.query-amount { margin-top: 3px; font-size: 11.5px; color: var(--muted); }
+.amount-row { align-items: flex-start; }
+.amount-query { width: 100%; max-width: 560px; font-size: 12px; }
+.amount-total { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 5px; font-size: 11.5px; color: var(--muted); }
+.amount-capped { color: var(--amber-ink); }
+.amount-preview { margin: 6px 0 0; padding-left: 18px; font-size: 11.5px; line-height: 1.55; color: var(--text); max-width: 560px; }
+.amount-take { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.link-button { background: none; border: 0; padding: 0; color: var(--amber-ink); font-size: 11.5px; cursor: pointer; text-decoration: underline; }
+@media (max-width: 640px) {
+  .amount-row { flex-wrap: wrap; }
+  .amount-take { width: 100%; }
+}
+
+/* What each search brought in. */
+.summary-scroll { overflow-x: auto; margin-bottom: 8px; }
+.summary-table { border-collapse: collapse; font-size: 12px; min-width: 480px; }
+.summary-table th, .summary-table td {
+  border-bottom: 1px solid var(--hair); padding: 6px 10px 6px 0;
+  text-align: left; vertical-align: top; line-height: 1.5;
+}
+.summary-table th { color: var(--muted); font-weight: 600; font-size: 11px; }
+.summary-table .num { text-align: right; white-space: nowrap; padding-left: 14px; }
+.summary-table td.mono { font-size: 11.5px; color: var(--ink); }
+.summary-table .warn { color: var(--amber-ink); }

@@ -24,15 +24,24 @@ export const stateOf = (operation) =>
   operation ? (STATE[operation.status] ?? "todo") : "todo";
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const count = new Intl.NumberFormat("en");
 
 // One formatter per step type, with a generic fallback.
 const RESULT = {
-  enhance_sparse_query: (r) => `selected ${r.selected} of ${r.suggested}`,
+  enhance_sparse_query: (r) =>
+    r.chosen == null
+      ? `selected ${r.selected} of ${r.suggested}`
+      : join([
+          `${r.chosen} of ${plural(r.suggested, "search", "searches")}`,
+          `${count.format(r.requested ?? 0)} requested`,
+          r.skipped ? `${r.skipped} skipped` : null,
+        ]),
   generate_screening_criteria: (r) =>
     `selected ${r.selected} of ${r.suggested}`,
   retrieve_sparse_evidence: (r) =>
     join([
       plural(r.references, "reference"),
+      r.duplicates ? `${count.format(r.duplicates)} duplicates kept once` : null,
       r.failed ? `${r.failed} queries failed` : null,
     ]),
   retrieve_concept_evidence: (r) => plural(r.references, "reference"),

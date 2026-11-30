@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import { Tick, Remove, Plus } from "./Icons.jsx";
+import { Amounts } from "./Amounts.jsx";
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -14,14 +15,19 @@ export const repeated = (items, field) => {
 const label = (option) =>
   option.label ?? option.value?.name ?? JSON.stringify(option.value);
 
-const BODIES = { edit_list: EditList, select_one: SelectOne };
+const BODIES = { edit_list: EditList, select_one: SelectOne, amounts: Amounts };
 
-export function Question({ decision, onAnswer, saving }) {
+export function Question({ decision, onAnswer, saving, sessionId }) {
   const Body = BODIES[decision.type] ?? SelectMany;
   return (
     <div class="decision">
       <div class="decision-prompt">{decision.prompt}</div>
-      <Body decision={decision} onAnswer={onAnswer} saving={saving} />
+      <Body
+        decision={decision}
+        onAnswer={onAnswer}
+        saving={saving}
+        sessionId={sessionId}
+      />
     </div>
   );
 }

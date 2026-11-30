@@ -74,3 +74,41 @@ def test_unique_refuses_a_repeated_value_and_names_it():
 
     with pytest.raises(InvalidAnswer, match="names must be unique: School"):
         validate_answer(decision(unique="name", allow_new=True), answer)
+
+
+def amounts(**constraints) -> Decision:
+    return Decision(
+        type=DecisionType.AMOUNTS,
+        key="how_many",
+        prompt="how many",
+        options=[
+            {
+                "id": "0",
+                "label": "a",
+                "value": {"query": "a", "total": 50, "amount": 20},
+            }
+        ],
+        constraints={"max_amount": 10_000, **constraints},
+    )
+
+
+def test_amounts_accept_a_changed_amount_on_an_offered_record():
+    validate_answer(amounts(match="query"), [{"query": "a", "total": 50, "amount": 50}])
+
+
+def test_amounts_without_allow_new_refuse_a_record_never_offered():
+    with pytest.raises(InvalidAnswer, match="not offered"):
+        validate_answer(amounts(match="query"), [{"query": "b", "amount": 1}])
+
+
+@pytest.mark.parametrize("amount", [-1, 10_001, 2.5, "10", None, True])
+def test_amounts_must_be_whole_numbers_up_to_the_maximum(amount):
+    with pytest.raises(InvalidAnswer, match="whole numbers from 0 to 10,000"):
+        validate_answer(amounts(allow_new=True), [{"query": "a", "amount": amount}])
+
+
+def test_amounts_accept_zero_and_the_maximum():
+    validate_answer(
+        amounts(allow_new=True),
+        [{"query": "a", "amount": 0}, {"query": "b", "amount": 10_000}],
+    )

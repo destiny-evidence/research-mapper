@@ -1,25 +1,27 @@
-"""Fetching evidence from DESTINY."""
+"""Fetching evidence from DESTINY.
+
+No model is involved: the user has decided how many of each search's results go
+forward, and the ids of that many are collected from DESTINY, in its order, and
+recorded.
+Their metadata is looked up later, a batch at a time, by the steps that need it.
+"""
 
 import builtins
 import logging
-from collections.abc import Iterable
-from typing import ClassVar, Protocol
+from collections import Counter
+from typing import ClassVar
 from uuid import UUID
 
-import dspy
 from pydantic import BaseModel
 
 from research_mapper.engine.registry import Step
-from research_mapper.models.common import Evidence, UserQuery
-from research_mapper.models.taxonomy_search import ConceptFilterGroup
+from research_mapper.engine.views import AskSpec
+from research_mapper.models.sparse_search import MAX_RETRIEVABLE, SearchQuery
 from research_mapper.taxonomy import RepoCommunity
-from research_mapper.workflows.evidence_map.context import EvidenceMapContext
-from research_mapper.workflows.evidence_map.fanout import ProgressTracker
-from research_mapper.workflows.evidence_map.pipeline import (
-    ConceptEvidenceRetriever,
-    EvidenceRetriever,
-)
+from research_mapper.tools.reference_ids import search_reference_ids
 from research_mapper.workflows.evidence_map import artifacts
+from research_mapper.workflows.evidence_map.context import EvidenceMapContext
+from research_mapper.workflows.evidence_map.enums import SessionReferenceStage
 from research_mapper.workflows.evidence_map.views import RefRow
 
 logger = logging.getLogger(__name__)
@@ -29,22 +31,17 @@ RETRIEVING = "retrieving evidence"
 SPARSE_MODE = "sparse"
 TAXONOMY_MODE = "taxonomy"
 
-
-class Retrieval(Protocol):
-    """What both retrievers put on a Prediction."""
-
-    evidence: list[Evidence]
-    search_summary: str
-    stopping_reason: str
+CHOOSE_CONCEPT_AMOUNT = "choose_concept_amount"
 
 
 def _record(
-    ctx: EvidenceMapContext, evidence: Iterable[Evidence], provenance: dict
+    ctx: EvidenceMapContext, destiny_ids: list[UUID], provenance: dict
 ) -> set[UUID]:
-    """Record retrieved evidence against this session, and return the ids seen."""
-    rows = [RefRow(item.destiny_id, provenance) for item in evidence]
-    ctx.record_references(rows)
-    return {row.destiny_id for row in rows}
+    """Record references against this session, and return the ids seen."""
+    ctx.record_references(
+        [RefRow(destiny_id, provenance) for destiny_id in destiny_ids]
+    )
+    return set(destiny_ids)
 
 
 class RetrieveSparseEvidenceParams(BaseModel):
@@ -52,7 +49,8 @@ class RetrieveSparseEvidenceParams(BaseModel):
 
 
 class RetrieveSparseEvidence(Step[RetrieveSparseEvidenceParams, EvidenceMapContext]):
-    """Retrieve evidence from DESTINY for each search query the user chose."""
+    """Retrieve, for each chosen search, as many of its results as the user chose,
+    and summarise what each brought in once overlaps are kept once."""
 
     type: ClassVar[str] = "retrieve_sparse_evidence"
     Params: ClassVar[builtins.type[BaseModel]] = RetrieveSparseEvidenceParams
@@ -60,44 +58,80 @@ class RetrieveSparseEvidence(Step[RetrieveSparseEvidenceParams, EvidenceMapConte
     def run(
         self, ctx: EvidenceMapContext, params: RetrieveSparseEvidenceParams
     ) -> dict:
-        """Retrieve evidence over the sparse queries."""
-        queries = ctx.require_artifact(artifacts.SEARCH_QUERIES).queries
-        user_query = UserQuery(query=ctx.research_session.question)
+        """Record the ids of each search's first `amount` results, then summarise."""
+        chosen = ctx.require_artifact(artifacts.SEARCH_QUERIES).queries
         community = RepoCommunity(ctx.research_session.community)
-        tracker = ProgressTracker(ctx, len(queries), note=RETRIEVING)
-        tracker.start()
+        before = ctx.count_references(*SessionReferenceStage)
 
-        examples = [
-            dspy.Example(
-                user_query=user_query, search_query=query, community=community
-            ).with_inputs("user_query", "search_query", "community")
-            for query in queries
-        ]
-        predictions: list[Retrieval | None] = tracker.fan_out(
-            EvidenceRetriever(), examples
-        )
+        ctx.progress(0, len(chosen), note=RETRIEVING)
+        found_by: list[tuple[SearchQuery, list[UUID] | None]] = []
+        failed = 0
+        for done, query in enumerate(chosen, start=1):
+            ids: list[UUID] | None = []
+            if query.amount:
+                try:
+                    found = search_reference_ids(query.query, community)
+                except Exception:  # noqa: BLE001 - one failed search mustn't lose the rest
+                    logger.exception("retrieval failed for query %s", query.query)
+                    failed += 1
+                    ids = None
+                else:
+                    ids = found.reference_ids[: query.amount]
+                    query = query.model_copy(update={"total": found.total.count})
+                    _record(
+                        ctx,
+                        ids,
+                        {
+                            "mode": SPARSE_MODE,
+                            "query": query.query,
+                            "total": query.total,
+                            "amount": len(ids),
+                        },
+                    )
+            found_by.append((query, ids))
+            ctx.progress(done, len(chosen), failed=failed, note=RETRIEVING)
 
-        retrieved: set[UUID] = set()
-        for query, prediction in zip(queries, predictions, strict=True):
-            if prediction is None:
-                logger.warning("retrieval failed for query %s", query)
-                continue
-            retrieved |= _record(
-                ctx,
-                prediction.evidence,
-                {
-                    "mode": SPARSE_MODE,
-                    "query": query.query,
-                    "search_summary": prediction.search_summary,
-                    "stopping_reason": prediction.stopping_reason,
-                },
-            )
-
+        after = ctx.count_references(*SessionReferenceStage)
+        summary = _summarise(found_by, new=after - before)
+        version = ctx.write_artifact(artifacts.RETRIEVAL_SUMMARY, summary)
         return {
-            "queries": len(queries),
-            "failed": tracker.failed,
-            "references": len(retrieved),
+            "queries": len(chosen),
+            "failed": failed,
+            "requested": summary.requested,
+            "references": summary.distinct,
+            "duplicates": summary.duplicates,
+            "new": summary.new,
+            "version": version,
         }
+
+
+def _summarise(
+    found_by: list[tuple[SearchQuery, list[UUID] | None]], new: int
+) -> artifacts.RetrievalSummary:
+    """Each search's counts, and how much the searches overlapped. `None` ids mark a
+    search that failed."""
+    counts = Counter(destiny_id for _, ids in found_by for destiny_id in set(ids or []))
+    queries = [
+        artifacts.QueryRetrieval(
+            query=query.query,
+            total=query.total,
+            amount=query.amount or 0,
+            retrieved=len(ids or []),
+            unique=sum(1 for destiny_id in set(ids or []) if counts[destiny_id] == 1),
+            failed=ids is None,
+        )
+        for query, ids in found_by
+    ]
+    retrieved = sum(item.retrieved for item in queries)
+    return artifacts.RetrievalSummary(
+        queries=queries,
+        requested=sum(item.amount for item in queries),
+        retrieved=retrieved,
+        distinct=len(counts),
+        duplicates=retrieved - len(counts),
+        new=new,
+        failed=sum(item.failed for item in queries),
+    )
 
 
 class RetrieveConceptEvidenceParams(BaseModel):
@@ -105,7 +139,11 @@ class RetrieveConceptEvidenceParams(BaseModel):
 
 
 class RetrieveConceptEvidence(Step[RetrieveConceptEvidenceParams, EvidenceMapContext]):
-    """Retrieve evidence from DESTINY for the concept filters the user chose."""
+    """Retrieve as many of the concept filters' matches as the user chose.
+
+    A concept-only search has no relevance to order by, so this takes the first of
+    DESTINY's matches in whatever order it returns them.
+    """
 
     type: ClassVar[str] = "retrieve_concept_evidence"
     Params: ClassVar[builtins.type[BaseModel]] = RetrieveConceptEvidenceParams
@@ -113,36 +151,67 @@ class RetrieveConceptEvidence(Step[RetrieveConceptEvidenceParams, EvidenceMapCon
     def run(
         self, ctx: EvidenceMapContext, params: RetrieveConceptEvidenceParams
     ) -> dict:
-        """Retrieve evidence over the chosen filter groups."""
+        """Count the filters' matches, ask how many to take, then record their ids."""
         filters = ctx.require_artifact(artifacts.CONCEPT_FILTERS)
         groups, community = filters.groups, filters.community
-        ctx.progress(0, 1, note=RETRIEVING)
-
-        prediction: Retrieval = ConceptEvidenceRetriever()(
-            user_query=UserQuery(query=ctx.research_session.question),
-            community=community,
-            filter_groups=[
-                ConceptFilterGroup(
-                    scheme=group.scheme,
-                    concept_local_refs=group.concept_local_refs,
-                    reason=group.reason,
-                )
-                for group in groups
-            ],
-            concepts=[group.concepts for group in groups],
+        concepts: list = [group.concepts for group in groups]
+        label = "; ".join(
+            f"{group.scheme}: {', '.join(group.labels)}" for group in groups
         )
+
+        def search():
+            return search_reference_ids("*", community, concepts=concepts)
+
+        # Count before asking, but only the first time: a resume has its answer.
+        found = None
+        if CHOOSE_CONCEPT_AMOUNT not in ctx.get_answers([CHOOSE_CONCEPT_AMOUNT]):
+            found = search()
+        total = found.total.count if found else 0
+        (choice,) = ctx.ask(
+            CHOOSE_CONCEPT_AMOUNT,
+            AskSpec(
+                type="amounts",
+                prompt="How many of the references these concepts match should go "
+                "forward to screening? They come in no particular order.",
+                options=[
+                    {
+                        "id": "filters",
+                        "label": label,
+                        "value": {
+                            "label": label,
+                            "total": total,
+                            "amount": min(total, MAX_RETRIEVABLE),
+                        },
+                    }
+                ],
+                constraints={
+                    "min": 1,
+                    "max": 1,
+                    "match": "label",
+                    "max_amount": MAX_RETRIEVABLE,
+                },
+            ),
+        )
+
+        ctx.progress(0, 1, note=RETRIEVING)
+        found = found or search()
+        ids = found.reference_ids[: choice["amount"]]
         retrieved = _record(
             ctx,
-            prediction.evidence,
+            ids,
             {
                 "mode": TAXONOMY_MODE,
                 "community": community.value,
                 "filters": [
                     {"scheme": group.scheme, "labels": group.labels} for group in groups
                 ],
-                "search_summary": prediction.search_summary,
-                "stopping_reason": prediction.stopping_reason,
+                "total": found.total.count,
+                "amount": len(ids),
             },
         )
         ctx.progress(1, 1, note="retrieved")
-        return {"filter_groups": len(groups), "references": len(retrieved)}
+        return {
+            "filter_groups": len(groups),
+            "total": found.total.count,
+            "references": len(retrieved),
+        }

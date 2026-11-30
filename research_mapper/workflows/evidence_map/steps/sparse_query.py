@@ -1,17 +1,24 @@
 """Turning the question into searches."""
 
 import builtins
+import logging
 from typing import ClassVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from research_mapper.config import reroll
 from research_mapper.engine.registry import Step
 from research_mapper.engine.views import AskSpec
 from research_mapper.models.common import UserQuery
+from research_mapper.models.sparse_search import MAX_RETRIEVABLE, SearchQuery
+from research_mapper.taxonomy import RepoCommunity
 from research_mapper.workflows.evidence_map import artifacts
 from research_mapper.workflows.evidence_map.context import EvidenceMapContext
 from research_mapper.workflows.evidence_map.pipeline import SparseQueryGenerator
+
+logger = logging.getLogger(__name__)
+
+CHOOSE_AMOUNTS = "choose_amounts"
 
 
 class SparseQueryParams(BaseModel):
@@ -21,18 +28,25 @@ class SparseQueryParams(BaseModel):
 
 
 class EnhanceSparseQuery(Step[SparseQueryParams, EvidenceMapContext]):
-    """Suggest Lucene queries for the session question and keep the user's picks."""
+    """Draft Lucene queries for the session question, test them against DESTINY, and
+    keep the searches and amounts the user settles on.
+
+    The agent suggests each query with its total and an amount to take. The user can
+    edit, remove, run and add searches, and change each amount, before they are kept
+    for retrieve_sparse_evidence to fetch.
+    """
 
     type: ClassVar[str] = "enhance_sparse_query"
     Params: ClassVar[builtins.type[BaseModel]] = SparseQueryParams
 
     def run(self, ctx: EvidenceMapContext, params: SparseQueryParams) -> dict:
-        """Suggest Lucene queries, then keep the ones the user picks."""
+        """Suggest tested queries, then keep the searches and amounts the user chose."""
 
         def generate(seed: int) -> artifacts.SearchQueries:
             with reroll(seed):
                 prediction = SparseQueryGenerator()(
-                    user_query=UserQuery(query=ctx.research_session.question)
+                    user_query=UserQuery(query=ctx.research_session.question),
+                    community=RepoCommunity(ctx.research_session.community),
                 )
             return artifacts.SearchQueries(
                 queries=prediction.search_queries, reasoning=prediction.reasoning
@@ -42,11 +56,13 @@ class EnhanceSparseQuery(Step[SparseQueryParams, EvidenceMapContext]):
             artifacts.SUGGESTED_SEARCH_QUERIES, generate, params.regenerate
         )
 
-        chosen = ctx.ask(
-            "select_queries",
+        answer = ctx.ask(
+            CHOOSE_AMOUNTS,
             AskSpec(
-                type="select_many",
-                prompt="Which of these searches should we run?",
+                type="amounts",
+                prompt="Which searches should we run, and how many of each one's "
+                "results should go forward to screening? Edit, remove or add "
+                "searches, and run each to see how many references it matches.",
                 options=[
                     {
                         "id": str(i),
@@ -55,18 +71,38 @@ class EnhanceSparseQuery(Step[SparseQueryParams, EvidenceMapContext]):
                     }
                     for i, query in enumerate(suggested.queries)
                 ],
-                constraints={"min": 1},
+                constraints={
+                    "min": 1,
+                    "unique": "query",
+                    "allow_new": True,
+                    "max_amount": MAX_RETRIEVABLE,
+                },
             ),
         )
+        chosen, skipped = _queries(answer)
 
         version = ctx.write_artifact(
             artifacts.SEARCH_QUERIES,
-            artifacts.SearchQueries.model_validate(
-                {"queries": chosen, "reasoning": suggested.reasoning}
-            ),
+            artifacts.SearchQueries(queries=chosen, reasoning=suggested.reasoning),
         )
         return {
             "suggested": len(suggested.queries),
-            "selected": len(chosen),
+            "chosen": len(chosen),
+            "skipped": skipped,
+            "requested": sum(query.amount or 0 for query in chosen),
             "version": version,
         }
+
+
+def _queries(answer: list[dict]) -> tuple[list[SearchQuery], int]:
+    """
+    The answered queries, and how many weren't valid Lucene. The UI only submits
+    queries it has run, which DESTINY has parsed, so a skip means a client bypassed it.
+    """
+    queries = []
+    for record in answer:
+        try:
+            queries.append(SearchQuery.model_validate(record))
+        except ValidationError:
+            logger.warning("skipping an invalid answered query: %s", record)
+    return queries, len(answer) - len(queries)

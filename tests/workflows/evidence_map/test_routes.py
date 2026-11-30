@@ -1,6 +1,7 @@
 import json
 import uuid
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -8,7 +9,8 @@ from factories import make_operation, make_reference, make_session, make_user
 from research_mapper.api.app import app
 from research_mapper.config import init_database
 from research_mapper.engine.models import Artifact
-from research_mapper.models.common import Evidence
+from research_mapper.models.common import Evidence, EvidencePage
+from research_mapper.taxonomy import RepoCommunity
 from research_mapper.workflows.evidence_map import routes
 from research_mapper.workflows.evidence_map.enums import SessionReferenceStage
 from research_mapper.workflows.evidence_map.artifacts import ArtifactType
@@ -482,3 +484,74 @@ def test_a_view_names_the_models_that_decided_it(db, client, session):
         {"model": "gpt-chat", "dedicated": False},
     ]
     assert page(client, session, view="all")["decided"] == []
+
+
+def a_search(monkeypatch, total=12_000, failure=None):
+    """DESTINY's search, answering with two results of `total`, and every call made."""
+    calls: list = []
+
+    def search(query, community, page=1):
+        calls.append((query.query, community))
+        if failure:
+            raise failure
+        return EvidencePage(
+            evidence=[
+                Evidence(destiny_id=uuid.uuid4(), title="On uptake", year=2021),
+                Evidence(destiny_id=uuid.uuid4()),
+            ],
+            total_count=total,
+            is_total_lower_bound=False,
+        )
+
+    monkeypatch.setattr(routes, "search_references", search)
+    return calls
+
+
+def test_running_a_query_gives_its_total_and_first_results(
+    client, session, monkeypatch
+):
+    calls = a_search(monkeypatch)
+
+    reply = client.get(
+        f"/sessions/{session.id}/search/", params={"q": "hpv AND uptake"}
+    )
+
+    assert reply.status_code == 200
+    body = reply.json()
+    assert (body["query"], body["total"], body["retrievable"]) == (
+        "hpv AND uptake",
+        12_000,
+        10_000,
+    )
+    assert [(item["title"], item["year"]) for item in body["preview"]] == [
+        ("On uptake", 2021),
+        (None, None),
+    ]
+    assert calls == [("hpv AND uptake", RepoCommunity(session.community))]
+
+
+def test_a_query_that_isnt_lucene_is_refused_before_destiny_sees_it(
+    client, session, monkeypatch
+):
+    calls = a_search(monkeypatch)
+
+    reply = client.get(f"/sessions/{session.id}/search/", params={"q": "hpv AND ("})
+
+    assert reply.status_code == 422
+    assert "Lucene" in reply.json()["detail"]
+    assert calls == []
+
+
+@pytest.mark.parametrize(("status", "expected"), [(400, 422), (503, 502)])
+def test_a_search_destiny_refuses_or_fails(
+    client, session, monkeypatch, status, expected
+):
+    request = httpx.Request("GET", "https://destiny.example/references/search/")
+    failure = httpx.HTTPStatusError(
+        "no", request=request, response=httpx.Response(status, request=request)
+    )
+    a_search(monkeypatch, failure=failure)
+
+    reply = client.get(f"/sessions/{session.id}/search/", params={"q": "hpv"})
+
+    assert reply.status_code == expected

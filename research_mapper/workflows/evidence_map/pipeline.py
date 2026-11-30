@@ -10,11 +10,5 @@ from research_mapper.modules.mapping import (
     SubtopicGenerator,
 )
 from research_mapper.modules.screening import CriteriaGenerator, EvidenceScreener
-from research_mapper.modules.sparse_search import (
-    EvidenceRetriever,
-    SparseQueryGenerator,
-)
-from research_mapper.modules.taxonomy_search import (
-    ConceptEvidenceRetriever,
-    TaxonomyConceptFilterGenerator,
-)
+from research_mapper.modules.sparse_search import SparseQueryGenerator
+from research_mapper.modules.taxonomy_search import TaxonomyConceptFilterGenerator

@@ -1,4 +1,4 @@
-"""The two suggest-then-choose steps, from the model's output to the chosen artifact."""
+"""The query and criteria steps, from the model's output to their artifacts."""
 
 import dspy
 import pytest
@@ -8,12 +8,13 @@ from research_mapper.engine.context import NeedsInput, StepContext
 from research_mapper.engine.enums import DecisionType
 from research_mapper.engine.models import Decision, ResearchSession, User
 from research_mapper.models.screening import ScreeningCriterion
-from research_mapper.models.sparse_search import LuceneQuery
+from research_mapper.models.sparse_search import SearchQuery
+from research_mapper.taxonomy import RepoCommunity
 from research_mapper.workflows.evidence_map import artifacts
 from research_mapper.workflows.evidence_map.steps import screening, sparse_query
 
-A = {"query": "hpv AND uptake"}
-B = {"query": "hpv AND refusal"}
+A = {"query": "hpv AND uptake", "total": 1000, "amount": 200, "rationale": "core"}
+B = {"query": "hpv AND refusal", "total": 200, "amount": 100, "rationale": "the flip"}
 INCLUDE = {"criterion_type": "inclusion", "description": "peer reviewed"}
 EXCLUDE = {"criterion_type": "exclusion", "description": "not english"}
 
@@ -67,7 +68,7 @@ def suggest_queries(monkeypatch, *queries) -> list:
         monkeypatch,
         sparse_query.SparseQueryGenerator,
         "search_queries",
-        [LuceneQuery(**q) for q in queries],
+        [SearchQuery(**q) for q in queries],
     )
 
 
@@ -80,40 +81,86 @@ def suggest_criteria(monkeypatch, *criteria) -> list:
     )
 
 
-def test_suggested_queries_are_stored_before_the_user_is_asked(ctx, monkeypatch):
-    """The artifact lands first, so a crash while waiting costs no LM call."""
-    suggest_queries(monkeypatch, A, B)
-
+def draft(ctx):
+    """Run the query step up to its question."""
     with pytest.raises(NeedsInput):
         sparse_query.EnhanceSparseQuery().run(ctx, sparse_query.SparseQueryParams())
+
+
+def test_suggested_queries_are_stored_then_offered_with_their_amounts(ctx, monkeypatch):
+    calls = suggest_queries(monkeypatch, A, B)
+
+    draft(ctx)
 
     stored = ctx.get_artifact(artifacts.SUGGESTED_SEARCH_QUERIES)
     assert stored == artifacts.SearchQueries.model_validate(
         {"queries": [A, B], "reasoning": "because"}
     )
-
-    spec = ctx.pending_decisions["select_queries"]
+    assert calls[0]["community"] == RepoCommunity(ctx.research_session.community)
+    spec = ctx.pending_decisions[sparse_query.CHOOSE_AMOUNTS]
+    assert spec.type == "amounts"
     assert [option["value"] for option in spec.options] == [A, B]
-    assert [option["label"] for option in spec.options] == [A["query"], B["query"]]
+    assert spec.constraints["allow_new"] is True, "searches can be edited and added"
+    assert spec.constraints["max_amount"] == 10_000
+    assert ctx.get_artifact(artifacts.SEARCH_QUERIES) is None
 
 
-def test_only_the_chosen_queries_reach_the_chosen_artifact(
+def test_the_users_searches_and_amounts_are_kept(
     db, ctx, operation, restart, monkeypatch
 ):
-    calls = suggest_queries(monkeypatch, A, B)
-    with pytest.raises(NeedsInput):
-        sparse_query.EnhanceSparseQuery().run(ctx, sparse_query.SparseQueryParams())
+    """Edited, removed and added searches all land in what retrieval will fetch."""
+    suggest_queries(monkeypatch, A, B)
+    draft(ctx)
+    edited = {**A, "query": "hpv AND (uptake OR coverage)", "total": 1500}
+    mine = {"query": "hpv AND schools", "total": 40, "amount": 40, "rationale": ""}
+    answer(db, operation, sparse_query.CHOOSE_AMOUNTS, [edited, mine])
 
-    answer(db, operation, "select_queries", [A])
     result = sparse_query.EnhanceSparseQuery().run(
         restart(), sparse_query.SparseQueryParams()
     )
 
-    assert result == {"suggested": 2, "selected": 1, "version": 1}
-    chosen = restart().get_artifact(artifacts.SEARCH_QUERIES)
-    assert chosen is not None
-    assert [query.model_dump(mode="json") for query in chosen.queries] == [A]
-    assert len(calls) == 1, "the replay must not spend another LM call"
+    kept = restart().get_artifact(artifacts.SEARCH_QUERIES)
+    assert [(q.query, q.total, q.amount) for q in kept.queries] == [
+        ("hpv AND (uptake OR coverage)", 1500, 200),
+        ("hpv AND schools", 40, 40),
+    ]
+    assert kept.reasoning == "because"
+    assert result == {
+        "suggested": 2,
+        "chosen": 2,
+        "skipped": 0,
+        "requested": 240,
+        "version": 1,
+    }
+
+
+def test_an_answered_query_that_isnt_lucene_is_skipped(
+    db, ctx, operation, restart, monkeypatch
+):
+    suggest_queries(monkeypatch, A)
+    draft(ctx)
+    answer(
+        db, operation, sparse_query.CHOOSE_AMOUNTS, [A, {"query": "((", "amount": 1}]
+    )
+
+    result = sparse_query.EnhanceSparseQuery().run(
+        restart(), sparse_query.SparseQueryParams()
+    )
+
+    assert (result["chosen"], result["skipped"]) == (1, 1)
+
+
+def test_running_again_reuses_the_stored_suggestions(ctx, restart, monkeypatch):
+    """A retried operation reads what it stored rather than paying for another run."""
+    suggest_queries(monkeypatch, A)
+    draft(ctx)
+
+    calls = suggest_queries(monkeypatch, B)
+    draft(restart())
+
+    assert calls == []
+    stored = restart().get_artifact(artifacts.SUGGESTED_SEARCH_QUERIES)
+    assert [query.query for query in stored.queries] == [A["query"]]
 
 
 def test_regenerate_ignores_the_stored_suggestions(
@@ -121,8 +168,7 @@ def test_regenerate_ignores_the_stored_suggestions(
 ):
     """Asking again is a new operation, and it starts from the model, not the store."""
     suggest_queries(monkeypatch, A)
-    with pytest.raises(NeedsInput):
-        sparse_query.EnhanceSparseQuery().run(ctx, sparse_query.SparseQueryParams())
+    draft(ctx)
 
     calls = suggest_queries(monkeypatch, B)
     again = make_operation(
@@ -140,28 +186,7 @@ def test_regenerate_ignores_the_stored_suggestions(
 
     assert len(calls) == 1
     stored = ctx.get_artifact(artifacts.SUGGESTED_SEARCH_QUERIES)
-    assert [query.model_dump(mode="json") for query in stored.queries] == [B]
-
-
-def test_resuming_a_regenerate_keeps_what_the_user_was_shown(
-    ctx, restart, monkeypatch, db, operation
-):
-    """The second run must not quietly replace the options that were answered."""
-    suggest_queries(monkeypatch, A)
-    with pytest.raises(NeedsInput):
-        sparse_query.EnhanceSparseQuery().run(
-            ctx, sparse_query.SparseQueryParams(regenerate=True)
-        )
-
-    calls = suggest_queries(monkeypatch, B)
-    answer(db, operation, "select_queries", [A])
-    sparse_query.EnhanceSparseQuery().run(
-        restart(), sparse_query.SparseQueryParams(regenerate=True)
-    )
-
-    assert calls == []
-    stored = restart().get_artifact(artifacts.SUGGESTED_SEARCH_QUERIES)
-    assert [query.model_dump(mode="json") for query in stored.queries] == [A]
+    assert [query.query for query in stored.queries] == [B["query"]]
 
 
 def test_screening_criteria_are_suggested_then_narrowed(

@@ -1,6 +1,25 @@
 import { useState } from "preact/hooks";
+import { hasTaxonomy } from "../plan.js";
 
-const COMMUNITIES = ["destiny", "hpv", "esea"];
+const COMMUNITIES = ["destiny", "hpv", "esea", "all"];
+
+const MODES = [
+  { value: "both", label: "by query and concept", concept: true },
+  { value: "sparse", label: "by query only", concept: false },
+  { value: "taxonomy", label: "by concept only", concept: true },
+];
+
+/** Search modes a community offers: concepts need its taxonomy. */
+export const modesFor = (community) =>
+  MODES.filter((mode) => !mode.concept || hasTaxonomy(community));
+
+/** The mode to keep on switching community, falling back to the first it offers. */
+export const modeFor = (community, mode) => {
+  const offered = modesFor(community);
+  return offered.some((option) => option.value === mode)
+    ? mode
+    : offered[0].value;
+};
 
 /** Question, community, and which retrieval paths to run. */
 export function NewSession({ onCreate, onCancel, busy }) {
@@ -30,11 +49,17 @@ export function NewSession({ onCreate, onCancel, busy }) {
           <select
             class="field"
             value={community}
-            onInput={(event) => setCommunity(event.currentTarget.value)}
+            onInput={(event) => {
+              const next = event.currentTarget.value;
+              setCommunity(next);
+              setMode((current) => modeFor(next, current));
+            }}
           >
             {COMMUNITIES.map((option) => (
               <option key={option} value={option}>
-                {option.toUpperCase()}
+                {option === "all"
+                  ? "ALL (every community)"
+                  : option.toUpperCase()}
               </option>
             ))}
           </select>
@@ -46,9 +71,11 @@ export function NewSession({ onCreate, onCancel, busy }) {
             value={mode}
             onInput={(event) => setMode(event.currentTarget.value)}
           >
-            <option value="both">by query and concept</option>
-            <option value="sparse">by query only</option>
-            <option value="taxonomy">by concept only</option>
+            {modesFor(community).map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </select>
         </label>
       </div>

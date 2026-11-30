@@ -332,6 +332,19 @@ describe('the mapping choice', () => {
     expect(nextToStart(rows)).toBe('generate_map_subtopics')
   })
 
+  it('skips the choice for every community, going straight to the suggested map', () => {
+    const all = { community: 'all', params: { mode: 'sparse' } }
+    const sparse = BEFORE.filter((type) => !type.includes('concept'))
+    const rows = steps({ session: all, operations: sparse.map(done) })
+    expect(rows.map((row) => row.type)).toEqual([
+      ...sparse,
+      'generate_map_dimensions',
+      'generate_map_subtopics',
+      'generate_map',
+    ])
+    expect(nextToStart(rows)).toBe('generate_map_dimensions')
+  })
+
   it('summarises the choice by the map it picked', () => {
     expect(summarise(chose('taxonomy'))).toBe("Use the taxonomy's own schemes")
   })

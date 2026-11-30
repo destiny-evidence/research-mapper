@@ -19,6 +19,13 @@ describe('referenceUrl', () => {
     )
   })
 
+  it('leaves the community out for a search of every community', async () => {
+    const { referenceUrl } = await load('production')
+    expect(referenceUrl('ALL', 'abc')).toBe(
+      'https://data.evidence-repository.org/references/abc',
+    )
+  })
+
   it('segments staging', async () => {
     const { referenceUrl } = await load('staging')
     expect(referenceUrl('esea', 'abc')).toBe(

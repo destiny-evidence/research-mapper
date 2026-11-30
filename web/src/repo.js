@@ -11,6 +11,14 @@ const HOST = segment
 
 export const repoUrl = (...segments) => `https://${HOST}/${segments.join("/")}`;
 
-/** One reference, in the community that gathered it. */
-export const referenceUrl = (community, destinyId) =>
-  repoUrl(String(community).toLowerCase(), "references", destinyId);
+/**
+ * One reference, in the community that gathered it. A search of every community
+ * has none to put in the path: the repository has no page for that yet, so this
+ * is our own convention, computed here and never stored, so free to change.
+ */
+export const referenceUrl = (community, destinyId) => {
+  const segment = String(community).toLowerCase();
+  return segment === "all"
+    ? repoUrl("references", destinyId)
+    : repoUrl(segment, "references", destinyId);
+};

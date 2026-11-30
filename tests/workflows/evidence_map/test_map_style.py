@@ -48,6 +48,20 @@ def test_reports_the_style_that_was_chosen(db, operation, session_factory):
     assert result == {"style": "taxonomy"}
 
 
+def test_builds_the_suggested_map_without_asking_when_there_is_no_taxonomy(
+    db, session_factory
+):
+    user = make_user(db)
+    session = make_session(db, user, community="all")
+    operation = make_operation(db, session, user, type="choose_map_style")
+    ctx = StepContext(operation.id, session_factory)
+
+    result = ChooseMapStyle().run(ctx, ChooseMapStyle.Params())
+
+    assert result == {"style": "suggested"}
+    assert not ctx.pending_decisions
+
+
 def test_settles_a_question_without_checkpointing_the_session():
     """A fork cuts at the decision, so this step has no state to be a version of."""
     assert ChooseMapStyle.mutates_state is False

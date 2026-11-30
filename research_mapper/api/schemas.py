@@ -3,10 +3,10 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from research_mapper.engine.enums import DecisionType, OperationStatus
-from research_mapper.taxonomy import RepoCommunity
+from research_mapper.taxonomy import RepoCommunity, has_taxonomy
 from research_mapper.engine.views import Progress
 
 
@@ -15,6 +15,17 @@ class CreateSession(BaseModel):
     question: str
     community: RepoCommunity
     params: dict = {}
+
+    @model_validator(mode="after")
+    def _by_query_without_a_taxonomy(self) -> "CreateSession":
+        # Concept search needs a community's vocabulary, which ALL doesn't have.
+        if (
+            not has_taxonomy(self.community)
+            and self.params.get("mode", "both") != "sparse"
+        ):
+            msg = f"the {self.community} community can only be searched by query"
+            raise ValueError(msg)
+        return self
 
 
 class ForkSession(BaseModel):

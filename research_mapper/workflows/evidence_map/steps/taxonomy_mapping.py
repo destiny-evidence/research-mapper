@@ -11,7 +11,12 @@ from research_mapper.models.common import IRI, UserQuery
 from research_mapper.models.mapping import MappingDimensionWithSubTopics
 from research_mapper.models.taxonomy_search import Concept
 from research_mapper.modules.taxonomy_mapping import TaxonomySchemeDimensionGenerator
-from research_mapper.taxonomy import RepoCommunity, build_concept_index, get_graph
+from research_mapper.taxonomy import (
+    RepoCommunity,
+    build_concept_index,
+    get_graph,
+    require_taxonomy,
+)
 from research_mapper.workflows.evidence_map import artifacts
 from research_mapper.workflows.evidence_map.context import (
     BATCH_SIZE,
@@ -42,7 +47,7 @@ class GenerateTaxonomyMap(Step[GenerateTaxonomyMapParams, EvidenceMapContext]):
             msg = "screening included no evidence, so there is nothing to map"
             raise NothingToMap(msg)
 
-        community = RepoCommunity(ctx.research_session.community)
+        community = require_taxonomy(RepoCommunity(ctx.research_session.community))
         indexed = build_concept_index(get_graph(community))
         by_iri = {
             indexed.local_ref_to_iri[concept.local_ref]: concept

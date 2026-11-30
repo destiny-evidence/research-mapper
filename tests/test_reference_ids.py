@@ -49,6 +49,12 @@ def test_scopes_the_search_to_the_community(http):
     assert http.get.call_args.kwargs["timeout"] == IDS_TIMEOUT
 
 
+def test_searches_every_community_without_a_domain_filter(http):
+    search_reference_ids("malaria", RepoCommunity.ALL)
+
+    assert http.get.call_args.kwargs["params"] == {"q": "malaria"}
+
+
 def test_sends_concepts_ord_within_an_entry_and_the_sort(http):
     search_reference_ids(
         "*",

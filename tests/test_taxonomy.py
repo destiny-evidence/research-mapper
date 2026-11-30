@@ -16,10 +16,17 @@ from research_mapper.taxonomy import (
 )
 
 
-@pytest.mark.parametrize("community", list(RepoCommunity))
+@pytest.mark.parametrize(
+    "community", [c for c in RepoCommunity if c is not RepoCommunity.ALL]
+)
 def test_every_community_has_a_vocab_url_and_an_annotation_label(community):
     assert community in _VOCAB_URLS
     assert community in COMMUNITY_ANNOTATION_LABELS
+
+
+def test_a_community_is_filtered_by_domain_exactly_when_it_has_a_taxonomy():
+    # has_taxonomy reads one table and community_filter the other: they must agree.
+    assert set(_VOCAB_URLS) == set(COMMUNITY_ANNOTATION_LABELS)
 
 
 @pytest.fixture(autouse=True)
@@ -375,3 +382,18 @@ def test_get_taxonomy_raises_on_invalid_json():
         pytest.raises(TaxonomyFetchError, match="Invalid JSON"),
     ):
         get_taxonomy(RepoCommunity.HPV)
+
+
+def test_every_community_has_no_taxonomy_to_search_or_map_by():
+    from research_mapper.taxonomy import (
+        NoTaxonomy,
+        RepoCommunity,
+        has_taxonomy,
+        require_taxonomy,
+    )
+
+    assert not has_taxonomy(RepoCommunity.ALL)
+    assert all(has_taxonomy(c) for c in RepoCommunity if c is not RepoCommunity.ALL)
+    assert require_taxonomy(RepoCommunity.HPV) is RepoCommunity.HPV
+    with pytest.raises(NoTaxonomy, match="only be searched by query"):
+        require_taxonomy(RepoCommunity.ALL)

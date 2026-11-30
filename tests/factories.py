@@ -11,13 +11,15 @@ def make_user(db, subject=LOCAL_PRINCIPAL[1], issuer=LOCAL_PRINCIPAL[0]) -> User
     return user
 
 
-def make_session(db, user, question="Does X affect Y?") -> ResearchSession:
+def make_session(
+    db, user, question="Does X affect Y?", community="hpv"
+) -> ResearchSession:
     """Persist a research session owned by a user."""
     session = ResearchSession(
         user_id=user.id,
         workflow="evidence_map",
         question=question,
-        community="hpv",
+        community=community,
     )
     db.add(session)
     db.commit()

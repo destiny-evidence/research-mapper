@@ -11,6 +11,7 @@ from research_mapper.models.mapping import (
     MappingDimensionWithSubTopics,
 )
 from research_mapper.models.taxonomy_search import Concept, IndexedVocab
+from research_mapper.taxonomy import NoTaxonomy
 from research_mapper.workflows.evidence_map import artifacts
 from research_mapper.workflows.evidence_map.context import EvidenceMapContext
 from research_mapper.workflows.evidence_map.enums import SessionReferenceStage
@@ -169,3 +170,14 @@ def test_an_empty_funnel_is_not_a_map(db, ctx, session, monkeypatch):
         taxonomy_mapping.GenerateTaxonomyMap().run(
             ctx, taxonomy_mapping.GenerateTaxonomyMapParams()
         )
+
+
+def test_refuses_a_session_without_a_taxonomy(db, session_factory):
+    user = make_user(db)
+    session = make_session(db, user, community="all")
+    make_reference(db, session, ONE, stage=SessionReferenceStage.INCLUDED)
+    operation = make_operation(db, session, user, type="generate_taxonomy_map")
+    step = taxonomy_mapping.GenerateTaxonomyMap()
+
+    with pytest.raises(NoTaxonomy):
+        step.run(EvidenceMapContext(operation.id, session_factory), step.Params())

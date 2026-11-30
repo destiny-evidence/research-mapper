@@ -3,6 +3,7 @@ import uuid
 import pytest
 
 from factories import make_operation, make_session, make_user
+from research_mapper.workflows.evidence_map import context
 from research_mapper.workflows.evidence_map.context import EvidenceMapContext
 from research_mapper.workflows.evidence_map.enums import SessionReferenceStage
 from research_mapper.workflows.evidence_map.models import SessionReference
@@ -39,6 +40,23 @@ def test_recording_the_same_reference_twice_appends_provenance(db, ctx):
     assert db.query(SessionReference).count() == 2
     assert stored(db, ONE).provenance == [{"query": "a"}, {"query": "b"}]
     assert stored(db, ONE).stage == SessionReferenceStage.GATHERED
+
+
+def test_one_call_naming_a_reference_twice_keeps_both_provenances(db, ctx):
+    ctx.record_references([RefRow(ONE, {"query": "a"}), RefRow(ONE, {"query": "b"})])
+
+    assert stored(db, ONE).provenance == [{"query": "a"}, {"query": "b"}]
+
+
+def test_references_are_recorded_a_chunk_at_a_time(db, ctx, monkeypatch):
+    monkeypatch.setattr(context, "RECORD_CHUNK_SIZE", 2)
+    ids = [uuid.uuid4() for _ in range(5)]
+    ctx.record_references([RefRow(i, {"query": "a"}) for i in ids])
+    ctx.record_references([RefRow(i, {"query": "b"}) for i in ids[:3]])
+
+    assert db.query(SessionReference).count() == 5
+    assert stored(db, ids[0]).provenance == [{"query": "a"}, {"query": "b"}]
+    assert stored(db, ids[4]).provenance == [{"query": "a"}]
 
 
 def test_screening_moves_references_in_and_out(db, ctx):

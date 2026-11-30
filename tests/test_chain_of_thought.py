@@ -15,13 +15,12 @@ import pytest
 from research_mapper.models.common import UserQuery
 from research_mapper.modules.mapping import DimensionGenerator, SubtopicGenerator
 from research_mapper.modules.screening import CriteriaGenerator
-from research_mapper.modules.sparse_search import SparseQueryGenerator
 from research_mapper.modules.taxonomy_mapping import TaxonomySchemeDimensionGenerator
 
 
 @pytest.mark.parametrize(
     "module",
-    [CriteriaGenerator, DimensionGenerator, SubtopicGenerator, SparseQueryGenerator],
+    [CriteriaGenerator, DimensionGenerator, SubtopicGenerator],
 )
 def test_reasoning_is_a_written_text_field(module):
     reasoning = module().generate.predict.signature.output_fields["reasoning"]

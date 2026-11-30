@@ -4,8 +4,9 @@ import json
 from typing import Annotated
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -13,6 +14,9 @@ from research_mapper.api.deps import DbSession, SessionOr404
 from research_mapper.engine.models import CurrentArtifact
 from research_mapper.models.common import Evidence
 from research_mapper.models.mapping import MappingDimensionWithSubTopics
+from research_mapper.models.sparse_search import MAX_RETRIEVABLE, LuceneQuery
+from research_mapper.taxonomy import RepoCommunity
+from research_mapper.tools.sparse_search import search_references
 from research_mapper.workflows.evidence_map import artifacts
 from research_mapper.workflows.evidence_map.enums import SessionReferenceStage
 from research_mapper.workflows.evidence_map.hydrate import (
@@ -256,3 +260,57 @@ def _decided(db: Session, view: View, conditions: list) -> list[Decided]:
         .order_by(model)
     ).all()
     return [Decided(model=name, dedicated=dedicated) for name, dedicated in rows]
+
+
+class QueryPreview(BaseModel):
+    """One of a query's first results, enough to judge whether it's on topic."""
+
+    destiny_id: UUID
+    title: str | None = None
+    year: int | None = None
+    venue: str | None = None
+
+
+class QueryRun(BaseModel):
+    """What a search query matches in the session's community."""
+
+    query: str
+    total: int
+    retrievable: int
+    preview: list[QueryPreview]
+
+
+@router.get("/sessions/{session_id}/search/")
+def run_query(research_session: SessionOr404, q: str) -> QueryRun:
+    """Run a search query in the session's community: how many references it
+    matches, how many of those can be retrieved, and its first page of results.
+    For choosing how many of a query's results to retrieve; it records nothing."""
+    try:
+        query = LuceneQuery(query=q)
+    except ValidationError as error:
+        raise HTTPException(422, error.errors()[0]["msg"]) from error
+    try:
+        page = search_references(
+            query=query, community=RepoCommunity(research_session.community)
+        )
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code in (400, 422):
+            msg = "the repository couldn't run that query"
+            raise HTTPException(422, msg) from error
+        raise HTTPException(502, "the repository search failed") from error
+    return QueryRun(
+        query=query.query,
+        total=page.total_count,
+        retrievable=min(page.total_count, MAX_RETRIEVABLE),
+        preview=[
+            QueryPreview(
+                destiny_id=evidence.destiny_id,
+                title=evidence.title,
+                year=evidence.year,
+                venue=evidence.publication_venue.display_name
+                if evidence.publication_venue
+                else None,
+            )
+            for evidence in page.evidence
+        ],
+    )

@@ -9,7 +9,11 @@ from research_mapper.models.common import Evidence, EvidenceSummary, RetrievalPa
 from research_mapper.models.sparse_search import LuceneQuery
 from research_mapper.models.taxonomy_search import ClarificationOptions, ConceptSummary
 from research_mapper.taxonomy import RepoCommunity, build_concept_index
-from research_mapper.tools.sparse_search import SearchReferencesTool, search_references
+from research_mapper.tools.sparse_search import (
+    QueryRunner,
+    SearchReferencesTool,
+    search_references,
+)
 from research_mapper.tools.taxonomy_search import (
     RetrieveEvidenceByConceptsTool,
     TaxonomyBrowsingTools,
@@ -215,7 +219,56 @@ def test_search_references_tool_returns_structured_summaries(
         ],
         total_count=1,
         is_total_lower_bound=False,
+        retrievable=1,
     )
+
+
+# ---------------------------------------------------------------------------
+# QueryRunner
+# ---------------------------------------------------------------------------
+
+
+def test_query_runner_runs_any_query_in_its_community(mock_destiny_client):
+    mock_destiny_client.search.return_value.total.count = 12_500
+    with patch(
+        "research_mapper.tools.sparse_search.get_destiny_client",
+        return_value=mock_destiny_client,
+    ):
+        runner = QueryRunner(RepoCommunity.HPV)
+        result = runner.run_query("hpv AND uptake", page=3)
+
+    kwargs = mock_destiny_client.search.call_args.kwargs
+    assert kwargs["query"] == "hpv AND uptake"
+    assert kwargs["page"] == 3
+    assert kwargs["annotations"][0].scheme == "domain-inclusion"
+    assert (result.total_count, result.retrievable, result.page) == (12_500, 10_000, 3)
+    assert runner.totals == {"hpv AND uptake": 12_500}
+
+
+def test_query_runner_refuses_invalid_lucene_before_calling_destiny(
+    mock_destiny_client,
+):
+    with patch(
+        "research_mapper.tools.sparse_search.get_destiny_client",
+        return_value=mock_destiny_client,
+    ):
+        with pytest.raises(ValueError, match="Lucene"):
+            QueryRunner(RepoCommunity.HPV).run_query("hpv AND (")
+
+    mock_destiny_client.search.assert_not_called()
+
+
+def test_query_runner_total_runs_only_queries_it_has_not(mock_destiny_client):
+    with patch(
+        "research_mapper.tools.sparse_search.get_destiny_client",
+        return_value=mock_destiny_client,
+    ):
+        runner = QueryRunner(RepoCommunity.HPV)
+        runner.run_query("hpv")
+        assert runner.total("hpv") == 1
+        assert runner.total("uptake") == 1
+
+    assert mock_destiny_client.search.call_count == 2
 
 
 # ---------------------------------------------------------------------------
@@ -361,6 +414,7 @@ def test_retrieve_evidence_by_concepts_tool_returns_structured_summaries(
         ],
         total_count=1,
         is_total_lower_bound=False,
+        retrievable=1,
     )
 
 

@@ -17,3 +17,6 @@ class DecisionType(StrEnum):
     SELECT_ONE = auto()
     EDIT_LIST = auto()
     TEXT = auto()
+    # Records each carrying a whole-number `amount`, e.g. how many of a search's
+    # results to take.
+    AMOUNTS = auto()

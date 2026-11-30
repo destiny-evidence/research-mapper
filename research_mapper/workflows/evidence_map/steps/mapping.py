@@ -2,7 +2,6 @@
 
 import builtins
 import logging
-from itertools import batched
 from typing import ClassVar, Protocol
 
 import dspy
@@ -22,7 +21,6 @@ from research_mapper.models.mapping import (
 from research_mapper.workflows.evidence_map import artifacts
 from research_mapper.workflows.evidence_map.context import EvidenceMapContext
 from research_mapper.workflows.evidence_map.fanout import (
-    MAX_CONCURRENCY,
     ProgressTracker,
 )
 from research_mapper.workflows.evidence_map.hydrate import get_evidence
@@ -274,45 +272,48 @@ class GenerateMap(Step[GenerateMapParams, EvidenceMapContext]):
         tracker.start()
 
         mapped = 0
-        for evidence_page in (
-            page
-            for references in ctx.batches_to_map(dimensions_version)
-            for page in get_evidence([r.destiny_id for r in references])
-        ):
-            for evidence in batched(evidence_page.values(), MAX_CONCURRENCY):
-                examples = [
-                    dspy.Example(
-                        user_query=user_query, evidence=item, dimensions=axes
-                    ).with_inputs("user_query", "evidence", "dimensions")
-                    for item in evidence
-                ]
-                predictions = tracker.fan_out(EvidenceMapper(), examples)
 
-                rows: list[CoordinateRow] = []
-                for item, prediction in zip(evidence, predictions, strict=True):
-                    if prediction is None:
-                        logger.warning("mapping failed for id %s", item.destiny_id)
-                        continue
-                    rows.append(
-                        CoordinateRow(
-                            destiny_id=item.destiny_id,
-                            coordinate={
-                                dimension.name: [getattr(prediction, field)]
-                                for dimension, field in zip(
-                                    dimensions, SUBTOPIC_FIELDS, strict=True
-                                )
-                            },
-                            reasoning=prediction.reasoning,
-                            dimensions_version=dimensions_version or 1,
-                            # Read with a default: EvidenceMapper sets these, but
-                            # any module with the subtopics and reasoning will do.
-                            probabilities=getattr(prediction, "probabilities", None),
-                            model=getattr(prediction, "model", None),
-                            dedicated=getattr(prediction, "dedicated", None),
-                        )
+        def write(placed: list) -> None:
+            nonlocal mapped
+            rows: list[CoordinateRow] = []
+            for item, prediction in placed:
+                if prediction is None:
+                    logger.warning("mapping failed for id %s", item.destiny_id)
+                    continue
+                rows.append(
+                    CoordinateRow(
+                        destiny_id=item.destiny_id,
+                        coordinate={
+                            dimension.name: [getattr(prediction, field)]
+                            for dimension, field in zip(
+                                dimensions, SUBTOPIC_FIELDS, strict=True
+                            )
+                        },
+                        reasoning=prediction.reasoning,
+                        dimensions_version=dimensions_version or 1,
+                        # Read with a default: EvidenceMapper sets these, but any
+                        # module with the subtopics and reasoning will do.
+                        probabilities=getattr(prediction, "probabilities", None),
+                        model=getattr(prediction, "model", None),
+                        dedicated=getattr(prediction, "dedicated", None),
                     )
-                ctx.set_coordinates(rows)
-                mapped += len(rows)
+                )
+            ctx.set_coordinates(rows)
+            mapped += len(rows)
+
+        tracker.stream(
+            EvidenceMapper(),
+            (
+                item
+                for references in ctx.batches_to_map(dimensions_version)
+                for page in get_evidence([r.destiny_id for r in references])
+                for item in page.values()
+            ),
+            lambda item: dspy.Example(
+                user_query=user_query, evidence=item, dimensions=axes
+            ).with_inputs("user_query", "evidence", "dimensions"),
+            write,
+        )
 
         return {"mapped": mapped, "failed": tracker.failed}
 

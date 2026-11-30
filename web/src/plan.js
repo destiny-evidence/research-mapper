@@ -3,13 +3,13 @@ export const PLAN = [
   {
     type: "enhance_sparse_query",
     mode: "sparse",
+    title: "Draft and test search queries",
     regenerate: true,
-    title: "Draft search queries",
   },
   {
     type: "retrieve_sparse_evidence",
     mode: "sparse",
-    title: "Search by query",
+    title: "Retrieve from search queries",
   },
   {
     type: "generate_concept_filters",
@@ -19,7 +19,7 @@ export const PLAN = [
   {
     type: "retrieve_concept_evidence",
     mode: "taxonomy",
-    title: "Search by concept",
+    title: "Retrieve by concept",
   },
   {
     type: "generate_screening_criteria",

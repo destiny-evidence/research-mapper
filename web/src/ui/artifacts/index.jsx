@@ -1,13 +1,16 @@
 /** Artifact renderers */
 
 import { Queries } from "./Queries.jsx";
+import { RetrievalSummary } from "./RetrievalSummary.jsx";
 import { Criteria } from "./Criteria.jsx";
 import { ConceptFilters } from "./ConceptFilters.jsx";
 import { Dimensions } from "./Dimensions.jsx";
 
 /** One renderer per artifact type, plus the suggested twin it is diffed against. */
 export const RENDERERS = {
+  suggested_search_queries: { render: Queries },
   search_queries: { render: Queries, suggests: "suggested_search_queries" },
+  retrieval_summary: { render: RetrievalSummary },
   screening_criteria: {
     render: Criteria,
     suggests: "suggested_screening_criteria",
@@ -64,6 +67,7 @@ export const WANTED = new Set([
 /** The artifact a completed step is worth showing. */
 export const ARTIFACT_FOR_STEP = {
   enhance_sparse_query: "search_queries",
+  retrieve_sparse_evidence: "retrieval_summary",
   generate_screening_criteria: "screening_criteria",
   generate_concept_filters: "concept_filters",
   generate_map_dimensions: "map_dimensions",

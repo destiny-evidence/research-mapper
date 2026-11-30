@@ -10,6 +10,22 @@ from research_mapper.workflows.evidence_map.artifacts import ArtifactType
 PAYLOADS: dict[ArtifactType, dict] = {
     ArtifactType.SUGGESTED_SEARCH_QUERIES: {"queries": [{"query": "hpv AND uptake"}]},
     ArtifactType.SEARCH_QUERIES: {"queries": [{"query": "hpv AND uptake"}]},
+    ArtifactType.RETRIEVAL_SUMMARY: {
+        "queries": [
+            {
+                "query": "hpv AND uptake",
+                "total": 1500,
+                "amount": 300,
+                "retrieved": 300,
+                "unique": 260,
+            }
+        ],
+        "requested": 300,
+        "retrieved": 300,
+        "distinct": 300,
+        "duplicates": 0,
+        "new": 300,
+    },
     ArtifactType.SUGGESTED_SCREENING_CRITERIA: {
         "criteria": [{"criterion_type": "inclusion", "description": "peer reviewed"}]
     },

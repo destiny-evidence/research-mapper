@@ -2,7 +2,6 @@
 
 import builtins
 import logging
-from itertools import batched
 from typing import ClassVar, Protocol
 
 import dspy
@@ -15,10 +14,7 @@ from research_mapper.models.common import UserQuery
 from research_mapper.workflows.evidence_map import artifacts
 from research_mapper.workflows.evidence_map.context import EvidenceMapContext
 from research_mapper.workflows.evidence_map.enums import SessionReferenceStage
-from research_mapper.workflows.evidence_map.fanout import (
-    MAX_CONCURRENCY,
-    ProgressTracker,
-)
+from research_mapper.workflows.evidence_map.fanout import ProgressTracker
 from research_mapper.workflows.evidence_map.hydrate import get_evidence
 from research_mapper.workflows.evidence_map.pipeline import (
     CriteriaGenerator,
@@ -140,47 +136,44 @@ class ScreenEvidence(Step[ScreenEvidenceParams, EvidenceMapContext]):
         )
         tracker.start()
         included = already_included_references
-        # A batch of rows at a time, each looked up in DESTINY just before it's
-        # screened, so memory holds one batch whatever the session's size.
-        for evidence_page in (
-            page
-            for references in ctx.reference_batches(SessionReferenceStage.GATHERED)
-            for page in get_evidence([reference.destiny_id for reference in references])
-        ):
-            for evidence in batched(evidence_page.values(), MAX_CONCURRENCY):
-                examples = [
-                    dspy.Example(
-                        evidence=piece_of_evidence,
-                        screening_criteria=screening_criteria,
-                    ).with_inputs("evidence", "screening_criteria")
-                    for piece_of_evidence in evidence
-                ]
-                predictions: list[ScreeningResult | None] = tracker.fan_out(
-                    EvidenceScreener(), examples
-                )
 
-                screening_rows: list[ScreeningRow] = []
-                for _evidence, prediction in zip(evidence, predictions, strict=True):
-                    if prediction is None:
-                        logger.warning(
-                            "screening failed for id %s", _evidence.destiny_id
-                        )
-                        continue
-                    included += int(prediction.include)
-                    screening_rows.append(
-                        ScreeningRow(
-                            destiny_id=_evidence.destiny_id,
-                            include=prediction.include,
-                            reasoning=prediction.reasoning,
-                            criteria_version=criteria_version or 1,
-                            probability=getattr(prediction, "probability", None),
-                            threshold=getattr(prediction, "threshold", None),
-                            model=getattr(prediction, "model", None),
-                            dedicated=getattr(prediction, "dedicated", None),
-                        )
+        def write(screened: list) -> None:
+            nonlocal included
+            rows: list[ScreeningRow] = []
+            for evidence, prediction in screened:
+                if prediction is None:
+                    logger.warning("screening failed for id %s", evidence.destiny_id)
+                    continue
+                included += int(prediction.include)
+                rows.append(
+                    ScreeningRow(
+                        destiny_id=evidence.destiny_id,
+                        include=prediction.include,
+                        reasoning=prediction.reasoning,
+                        criteria_version=criteria_version or 1,
+                        probability=getattr(prediction, "probability", None),
+                        threshold=getattr(prediction, "threshold", None),
+                        model=getattr(prediction, "model", None),
+                        dedicated=getattr(prediction, "dedicated", None),
                     )
+                )
+            ctx.set_screening(rows)
 
-                ctx.set_screening(screening_rows)
+        # A batch of rows at a time, each looked up in DESTINY as screening reaches
+        # it, so memory holds about a batch whatever the session's size.
+        tracker.stream(
+            EvidenceScreener(),
+            (
+                evidence
+                for references in ctx.reference_batches(SessionReferenceStage.GATHERED)
+                for page in get_evidence([r.destiny_id for r in references])
+                for evidence in page.values()
+            ),
+            lambda evidence: dspy.Example(
+                evidence=evidence, screening_criteria=screening_criteria
+            ).with_inputs("evidence", "screening_criteria"),
+            write,
+        )
 
         return {
             "screened": total_references,

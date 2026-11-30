@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from itertools import batched
 from uuid import UUID
 
 from sqlalchemy import Select, func, select, update
@@ -21,6 +22,10 @@ from research_mapper.engine.context import StepContext
 
 # A batch is one DESTINY lookup's worth, so a step reads, looks up and decides in step.
 BATCH_SIZE = DESTINY_LOOKUP_CHUNK_SIZE
+
+# Rows per insert when recording references: well under Postgres' 65,535 bind
+# parameters at four columns a row.
+RECORD_CHUNK_SIZE = 1000
 
 
 def _by_agent(**fields: object) -> dict:
@@ -50,15 +55,27 @@ class EvidenceMapContext(StepContext):
         )
 
     def record_references(self, rows: list[RefRow]) -> None:
-        """Add references to this session, appending provenance to any already there."""
+        """Add references to this session, appending provenance to any already there.
+
+        A statement per RECORD_CHUNK_SIZE rows, so a 10,000-id search is ten inserts,
+        not ten thousand. Postgres refuses a statement that would update the same row
+        twice, so rows sharing an id are merged first, their provenance in order.
+        """
+        merged: dict[UUID, list[dict]] = {}
+        for row in rows:
+            merged.setdefault(row.destiny_id, []).append(row.provenance)
+        values = [
+            {
+                "research_session_id": self.research_session_id,
+                "destiny_id": destiny_id,
+                "stage": SessionReferenceStage.GATHERED,
+                "provenance": provenance,
+            }
+            for destiny_id, provenance in merged.items()
+        ]
         with self._sf() as db:
-            for row in rows:
-                statement = insert(SessionReference).values(
-                    research_session_id=self.research_session_id,
-                    destiny_id=row.destiny_id,
-                    stage=SessionReferenceStage.GATHERED,
-                    provenance=[row.provenance],
-                )
+            for chunk in batched(values, RECORD_CHUNK_SIZE):
+                statement = insert(SessionReference).values(list(chunk))
                 db.execute(
                     statement.on_conflict_do_update(
                         index_elements=["research_session_id", "destiny_id"],

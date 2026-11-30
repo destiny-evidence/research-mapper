@@ -5,6 +5,8 @@ from destiny_sdk.enhancements import Pagination, PublicationVenue
 from destiny_sdk.identifiers import ExternalIdentifier
 from pydantic import BaseModel, Field
 
+from research_mapper.models.sparse_search import MAX_RETRIEVABLE
+
 IRI = Annotated[str, Field(pattern=r"^https?://")]
 
 
@@ -91,11 +93,16 @@ class RetrievalPageResult(BaseModel):
     results: list[EvidenceSummary]
     total_count: int
     is_total_lower_bound: bool
+    page: int = 1
+    # How many of the matches paging or retrieval can reach: DESTINY stops at 10,000.
+    retrievable: int | None = None
 
     @classmethod
-    def from_page(cls, page: EvidencePage) -> "RetrievalPageResult":
+    def from_page(cls, page: EvidencePage, number: int = 1) -> "RetrievalPageResult":
         return cls(
             results=[EvidenceSummary.from_evidence(ev) for ev in page.evidence],
             total_count=page.total_count,
             is_total_lower_bound=page.is_total_lower_bound,
+            page=number,
+            retrievable=min(page.total_count, MAX_RETRIEVABLE),
         )

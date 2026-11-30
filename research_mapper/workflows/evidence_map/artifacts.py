@@ -12,7 +12,7 @@ from research_mapper.models.mapping import (
     MappingDimensionWithSubTopics,
 )
 from research_mapper.models.screening import ScreeningCriterion
-from research_mapper.models.sparse_search import LuceneQuery
+from research_mapper.models.sparse_search import SearchQuery
 from research_mapper.taxonomy import RepoCommunity
 
 
@@ -22,6 +22,7 @@ DIMENSION_COUNT = 3
 class ArtifactType(StrEnum):
     SUGGESTED_SEARCH_QUERIES = auto()
     SEARCH_QUERIES = auto()
+    RETRIEVAL_SUMMARY = auto()
     SUGGESTED_SCREENING_CRITERIA = auto()
     SCREENING_CRITERIA = auto()
     SUGGESTED_CONCEPT_FILTERS = auto()
@@ -34,8 +35,34 @@ class ArtifactType(StrEnum):
 
 
 class SearchQueries(BaseModel):
-    queries: list[LuceneQuery]
+    # Sessions from before queries carried a total and amount read back with neither.
+    queries: list[SearchQuery]
     reasoning: str = ""
+
+
+class QueryRetrieval(BaseModel):
+    """What one search brought in."""
+
+    query: str
+    total: int | None = None
+    amount: int = 0
+    # Fewer than amount when DESTINY now matches fewer than when the search was run.
+    retrieved: int = 0
+    # Retrieved by this search and by none of the others in the same run.
+    unique: int = 0
+    failed: bool = False
+
+
+class RetrievalSummary(BaseModel):
+    """What a run of the searches brought in, after overlaps were kept once."""
+
+    queries: list[QueryRetrieval]
+    requested: int
+    retrieved: int
+    distinct: int
+    duplicates: int
+    new: int
+    failed: int = 0
 
 
 class ScreeningCriteria(BaseModel):
@@ -79,6 +106,7 @@ SUGGESTED_SEARCH_QUERIES = ArtifactSpec(
     ArtifactType.SUGGESTED_SEARCH_QUERIES, SearchQueries
 )
 SEARCH_QUERIES = ArtifactSpec(ArtifactType.SEARCH_QUERIES, SearchQueries)
+RETRIEVAL_SUMMARY = ArtifactSpec(ArtifactType.RETRIEVAL_SUMMARY, RetrievalSummary)
 SUGGESTED_SCREENING_CRITERIA = ArtifactSpec(
     ArtifactType.SUGGESTED_SCREENING_CRITERIA, ScreeningCriteria
 )
@@ -105,6 +133,7 @@ ARTIFACTS: dict[ArtifactType, ArtifactSpec[Any]] = {
     for spec in (
         SUGGESTED_SEARCH_QUERIES,
         SEARCH_QUERIES,
+        RETRIEVAL_SUMMARY,
         SUGGESTED_SCREENING_CRITERIA,
         SCREENING_CRITERIA,
         SUGGESTED_CONCEPT_FILTERS,

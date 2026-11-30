@@ -34,6 +34,22 @@ describe('summarise', () => {
     expect(summarise(operation('retrieve_sparse_evidence', { result }))).toBe('412 references')
   })
 
+  it('counts the searches kept and requested, and retrieval’s duplicates', () => {
+    const drafted = { suggested: 3, chosen: 2, skipped: 0, requested: 900 }
+    expect(summarise(operation('enhance_sparse_query', { result: drafted }))).toBe(
+      '2 of 3 searches · 900 requested',
+    )
+    const retrieved = { queries: 3, references: 850, duplicates: 40, failed: 1 }
+    expect(summarise(operation('retrieve_sparse_evidence', { result: retrieved }))).toBe(
+      '850 references · 40 duplicates kept once · 1 queries failed',
+    )
+  })
+
+  it('still reads query drafting from before it asked for amounts', () => {
+    const old = { suggested: 5, selected: 2, version: 1 }
+    expect(summarise(operation('enhance_sparse_query', { result: old }))).toBe('selected 2 of 5')
+  })
+
   it('says a step failed and leaves the detail to the panel', () => {
     expect(summarise(operation('generate_concept_filters', { status: 'failed', attempt: 2 }))).toBe(
       'Failed',

@@ -193,7 +193,7 @@ class ResearchMappingOrchestrator:
         :param community: the repository community to scope the search to
         :return: a collection of potentially relevant evidence
         """
-        search_queries = self._generate_search_queries(user_query)
+        search_queries = self._generate_search_queries(user_query, community)
         search_queries = self._filter_search_queries(search_queries)
         evidence = self._retrieve_evidence(user_query, search_queries, community)
         if self.tui:
@@ -202,10 +202,13 @@ class ResearchMappingOrchestrator:
             )
         return evidence
 
-    def _generate_search_queries(self, user_query: UserQuery) -> list[LuceneQuery]:
+    def _generate_search_queries(
+        self, user_query: UserQuery, community: taxonomy.RepoCommunity
+    ) -> list[LuceneQuery]:
         """
         Generates a set of candidate Lucene queries to search the DESTINY repository with.
         :param user_query: the user's query to generate search queries for
+        :param community: the repository community the queries will search
         :return: a collection of Lucene search queries
         """
         if self.tui:
@@ -214,9 +217,12 @@ class ResearchMappingOrchestrator:
                 "Search queries",
                 status="Generating suggested search queries...",
                 user_query=user_query,
+                community=community,
             )
         else:
-            prediction = self.search_query_generator(user_query=user_query)
+            prediction = self.search_query_generator(
+                user_query=user_query, community=community
+            )
         return prediction.search_queries
 
     def _filter_search_queries(

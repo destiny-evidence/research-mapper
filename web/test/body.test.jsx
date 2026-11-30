@@ -80,8 +80,17 @@ describe('step body', () => {
     expect(html).not.toContain('question-n')
   })
 
-  it('shows the suggestion’s reasoning while the question is still open', () => {
-    const questions = [{ id: 1, key: 'select_queries', type: 'select_many', prompt: 'Which searches?', options: [], constraints: {} }]
+  it('shows the suggestions’ reasoning while the amounts are being chosen', () => {
+    const questions = [
+      {
+        id: 1,
+        key: 'choose_amounts',
+        type: 'amounts',
+        prompt: 'How many of each search’s results?',
+        options: [{ id: '0', label: 'hpv', value: { query: 'hpv', total: 900, amount: 200, rationale: 'core' } }],
+        constraints: { min: 1, unique: 'query', allow_new: true, max_amount: 10000 },
+      },
+    ]
     const html = render(
       <Body
         row={row({
@@ -90,27 +99,65 @@ describe('step body', () => {
           questions,
           operation: { id: 'o7', decisions: questions },
         })}
+        refs={{ sessionId: 's1' }}
         artifact={(type) =>
           type === 'suggested_search_queries' ? { reasoning: 'One search per barrier family.' } : null
         }
         onAnswer={noop}
       />,
     )
-    expect(html).toContain('Model reasoning')
+    expect(html).toContain('Matches 900')
+    expect(html).toContain('Retrieve up to 200')
     expect(html).toContain('One search per barrier family.')
   })
 
-  it('renders the artifact a completed step produced', () => {
-    const payload = { queries: [{ query: 'hesitanc* AND HPV' }], reasoning: 'One search per family.' }
+  it('shows the kept searches against the suggestions once drafting is done', () => {
+    const suggested = {
+      queries: [
+        { query: 'a', total: 50, amount: 20 },
+        { query: 'b', total: 9, amount: 9 },
+      ],
+      reasoning: 'One search per family.',
+    }
+    const chosen = { queries: [{ query: 'a', total: 1500, amount: 300 }, { query: 'c', total: 4, amount: 4 }] }
     const html = render(
       <Body
         row={row({ type: 'enhance_sparse_query', operation: { id: 'o3' } })}
-        artifact={(type) => (type === 'search_queries' ? payload : null)}
+        artifact={(type) => ({ suggested_search_queries: suggested, search_queries: chosen })[type] ?? null}
         onAnswer={noop}
       />,
     )
-    expect(html).toContain('hesitanc* AND HPV')
+    expect(html).toContain('take 300 of 1,500 matches')
+    expect(html).toContain('suggested 20')
+    expect(html).toContain('you added')
+    expect(html).toContain('you removed')
     expect(html).toContain('Model reasoning')
+  })
+
+  it('shows what each search brought in once retrieval is done', () => {
+    const summary = {
+      queries: [
+        { query: 'hpv AND uptake', total: 1500, amount: 300, retrieved: 300, unique: 260, failed: false },
+        { query: 'hpv AND refusal', total: 90, amount: 90, retrieved: 0, unique: 0, failed: true },
+      ],
+      requested: 390,
+      retrieved: 300,
+      distinct: 300,
+      duplicates: 0,
+      new: 300,
+      failed: 1,
+    }
+    const html = render(
+      <Body
+        row={row({ type: 'retrieve_sparse_evidence', operation: { id: 'o4', result: { references: 300 } } })}
+        artifact={(type) => (type === 'retrieval_summary' ? summary : null)}
+        onAnswer={noop}
+      />,
+    )
+    expect(html).toContain('Only this search')
+    expect(html).toContain('260')
+    expect(html).toContain('failed')
+    expect(html).toContain('390 requested · 300 returned · 300 distinct · 1 search failed')
   })
 
   it('shows a working bar and no counter when a step has nothing to count', () => {

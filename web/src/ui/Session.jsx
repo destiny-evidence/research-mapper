@@ -418,6 +418,7 @@ export function Body({
           <Question
             key={decision.id}
             decision={decision}
+            sessionId={refs?.sessionId}
             saving={saving === decision.key}
             onAnswer={(value) =>
               onAnswer(row.operation.id, decision.key, value)

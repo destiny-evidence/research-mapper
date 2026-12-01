@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from dspy.adapters.types.tool import ToolCalls
 from dspy.utils.dummies import DummyLM
 
-from research_mapper.models.react import Step
+from research_mapper.models.react import AgentCall
 from research_mapper.modules.common import ResumableModule
 from research_mapper.modules.react import ResumableReAct, reasoning_from_history
 
@@ -44,15 +44,15 @@ def test_resumable_react_satisfies_the_resumable_module_protocol():
     assert isinstance(make_agent(), ResumableModule)
 
 
-def test_classify_step_always_returns_none():
+def test_classify_call_always_returns_none():
     """A bare ResumableReAct has no domain-specific pause categories of its
-    own — every Step it surfaces just means "call resume() again"."""
+    own — every AgentCall it surfaces just means "call resume() again"."""
     agent = make_agent()
-    step = Step(
+    call = AgentCall(
         trajectory={}, idx=0, thought="t", tool_name="search", tool_args={"query": "x"}
     )
 
-    assert agent.classify_step(step) is None
+    assert agent.classify_call(call) is None
 
 
 def test_the_dspy_react_contract_it_builds_on():
@@ -71,31 +71,31 @@ def test_the_dspy_react_contract_it_builds_on():
     assert callable(agent._forced_submit)
 
 
-def test_start_proposes_the_first_step_without_executing_its_tool():
+def test_start_proposes_the_first_call_without_executing_its_tool():
     agent = make_agent()
     agent.react = MagicMock(return_value=next_pred(("search", {"query": "hpv"})))
     agent.tools["search"].func = MagicMock(
         side_effect=AssertionError("must not run before resume() approves it")
     )
 
-    step = agent.start(query="q")
+    call = agent.start(query="q")
 
-    assert isinstance(step, Step)
-    assert step.idx == 0
-    assert step.tool_name == "search"
-    assert step.tool_args == {"query": "hpv"}
-    assert "observation_0" not in step.trajectory
+    assert isinstance(call, AgentCall)
+    assert call.idx == 0
+    assert call.tool_name == "search"
+    assert call.tool_args == {"query": "hpv"}
+    assert "observation_0" not in call.trajectory
 
 
-def test_resume_executes_the_approved_tool_and_proposes_the_next_step():
+def test_resume_executes_the_approved_tool_and_proposes_the_next_call():
     agent = make_agent()
     agent.react = MagicMock(return_value=next_pred(("search", {"query": "hpv"})))
-    step = agent.start(query="q")
+    call = agent.start(query="q")
 
     agent.react = MagicMock(return_value=next_pred(("submit", {"answer": "done"})))
-    result = agent.resume(step, query="q")
+    result = agent.resume(call, query="q")
 
-    assert isinstance(result, Step)
+    assert isinstance(result, AgentCall)
     assert result.idx == 1
     assert result.tool_name == "submit"
     assert result.trajectory["observation_0"] == "results for hpv"
@@ -106,9 +106,9 @@ def test_resume_on_submit_runs_it_and_returns_the_final_prediction():
     agent.react = MagicMock(
         return_value=next_pred(("submit", {"answer": "done"}), thought="All found.")
     )
-    step = agent.start(query="q")
+    call = agent.start(query="q")
 
-    result = agent.resume(step, query="q")
+    result = agent.resume(call, query="q")
 
     assert isinstance(result, dspy.Prediction)
     assert result.answer == "done"
@@ -120,18 +120,18 @@ def test_resume_on_submit_runs_it_and_returns_the_final_prediction():
 def test_a_submit_missing_an_output_is_an_error_the_agent_sees():
     agent = make_agent()
     agent.react = MagicMock(return_value=next_pred(("submit", {})))
-    step = agent.start(query="q")
+    call = agent.start(query="q")
 
     agent.react = MagicMock(return_value=next_pred(("submit", {"answer": "done"})))
-    result = agent.resume(step, query="q")
+    result = agent.resume(call, query="q")
 
-    assert isinstance(result, Step), "the run goes on, so the agent can correct it"
+    assert isinstance(result, AgentCall), "the run goes on, so the agent can correct it"
     assert result.trajectory["error_0"] is True
     assert "answer" in result.trajectory["observation_0"]
     assert history_of(agent.react).messages[0]["tool_calls"].tool_call_results
 
 
-def test_forward_drives_every_step_to_completion_without_pausing():
+def test_forward_drives_every_call_to_completion_without_pausing():
     agent = make_agent()
     agent.react = MagicMock(
         side_effect=[
@@ -149,16 +149,16 @@ def test_forward_drives_every_step_to_completion_without_pausing():
 
 
 def test_caller_can_edit_the_trajectory_before_resuming():
-    """The whole point of surfacing every step: a caller can correct/rewrite
+    """The whole point of surfacing every call: a caller can correct/rewrite
     trajectory contents before letting the run continue, with no special
-    support needed beyond Step carrying a plain, mutable dict."""
+    support needed beyond AgentCall carrying a plain, mutable dict."""
     agent = make_agent()
     agent.react = MagicMock(return_value=next_pred(("search", {"query": "hpv"})))
-    step = agent.start(query="q")
+    call = agent.start(query="q")
 
     agent.react = MagicMock(return_value=next_pred(("submit", {"answer": "done"})))
-    edited = step.model_copy(
-        update={"trajectory": {**step.trajectory, "thought_0": "corrected by caller"}}
+    edited = call.model_copy(
+        update={"trajectory": {**call.trajectory, "thought_0": "corrected by caller"}}
     )
     result = agent.resume(edited, query="q")
 
@@ -166,7 +166,7 @@ def test_caller_can_edit_the_trajectory_before_resuming():
     assert history_of(agent.react).messages[0]["next_thought"] == "corrected by caller"
 
 
-def test_calls_proposed_in_one_turn_are_queued_as_separate_steps():
+def test_calls_proposed_in_one_turn_are_queued_as_separate_agent_calls():
     agent = make_agent()
     agent.react = MagicMock(
         return_value=next_pred(("search", {"query": "a"}), ("search", {"query": "b"}))
@@ -204,7 +204,7 @@ def test_the_next_turn_sees_a_turns_calls_together_with_their_results():
     ] == ["results for a", "results for b"]
 
 
-def test_a_clarification_queued_behind_a_lookup_pauses_at_its_own_step():
+def test_a_clarification_queued_behind_a_lookup_pauses_at_its_own_call():
     """The caller answers it with with_observation, so the tool itself never runs."""
 
     def clarify(question: str) -> str:
@@ -254,7 +254,7 @@ def test_a_trajectory_saved_before_turns_held_several_calls_resumes():
         "tool_name_1": "search",
         "tool_args_1": {"query": "b"},
     }
-    step = Step(
+    call = AgentCall(
         trajectory=legacy,
         idx=1,
         thought="Search again.",
@@ -264,7 +264,7 @@ def test_a_trajectory_saved_before_turns_held_several_calls_resumes():
     agent = make_agent()
     agent.react = MagicMock(return_value=next_pred(("submit", {"answer": "done"})))
 
-    result = agent.resume(step, query="q")
+    result = agent.resume(call, query="q")
 
     assert result.tool_name == "submit"
     assert result.trajectory["turn_2"] == 2
@@ -307,7 +307,7 @@ def test_the_turn_budget_running_out_forces_a_submit():
 
     step0 = agent.start(query="q")
     step1 = agent.resume(step0, query="q")
-    assert isinstance(step1, Step)
+    assert isinstance(step1, AgentCall)
     assert step1.idx == 1
 
     result = agent.resume(step1, query="q")

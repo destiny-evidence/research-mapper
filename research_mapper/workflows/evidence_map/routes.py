@@ -11,13 +11,18 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from research_mapper.api.deps import DbSession, SessionOr404
-from research_mapper.engine.models import CurrentArtifact
+from research_mapper.engine.models import Artifact, CurrentArtifact, Operation
 from research_mapper.models.common import Evidence
 from research_mapper.models.mapping import MappingDimensionWithSubTopics
+from research_mapper.models.react import TraceTurn
 from research_mapper.models.sparse_search import MAX_RETRIEVABLE, LuceneQuery
+from research_mapper.modules.react import Describe, describe_call, trace_of
+from research_mapper.modules.sparse_search import describe_query_call
+from research_mapper.modules.taxonomy_search import describe_concept_call
 from research_mapper.taxonomy import RepoCommunity
 from research_mapper.tools.sparse_search import search_references
 from research_mapper.workflows.evidence_map import artifacts
+from research_mapper.workflows.evidence_map.agent_loop import merged
 from research_mapper.workflows.evidence_map.enums import SessionReferenceStage
 from research_mapper.workflows.evidence_map.hydrate import (
     DESTINY_LOOKUP_CHUNK_SIZE,
@@ -314,3 +319,31 @@ def run_query(research_session: SessionOr404, q: str) -> QueryRun:
             for evidence in page.evidence
         ],
     )
+
+
+# How each agent step's calls read to a person; any other step's, plainly.
+DESCRIBERS: dict[str, Describe] = {
+    "enhance_sparse_query": describe_query_call,
+    "generate_concept_filters": describe_concept_call,
+}
+
+
+@router.get("/sessions/{session_id}/operations/{operation_id}/activity/")
+def read_activity(
+    db: DbSession, research_session: SessionOr404, operation_id: UUID
+) -> list[TraceTurn]:
+    """An agent step's turns so far: what it thought, the calls it made and what
+    came back, a call still running having no outcome. Read from the turns the
+    step saves as it goes, so it fills in while the step runs. Empty for a step
+    that runs no agent, or ran before turns were saved."""
+    operation = db.get(Operation, operation_id)
+    if operation is None or operation.research_session_id != research_session.id:
+        raise HTTPException(404, "no such operation in this session")
+    parts = db.scalars(
+        select(Artifact.payload)
+        .where(Artifact.operation_id == operation_id)
+        .where(Artifact.type == artifacts.AGENT_TURN.name)
+        .order_by(Artifact.version)
+    ).all()
+    trajectory = merged(artifacts.AgentTurn.model_validate(part) for part in parts)
+    return trace_of(trajectory, DESCRIBERS.get(operation.type, describe_call))

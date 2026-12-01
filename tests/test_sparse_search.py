@@ -18,22 +18,23 @@ def suggestion(query, amount, rationale="why"):
 
 @pytest.fixture
 def agent(monkeypatch):
-    """dspy.ReAct standing in for the model: it runs one query, then suggests."""
+    """ResumableReAct standing in for the model: it runs one query, then suggests."""
     runs: list = []
 
-    def react(signature, tools, max_iters):
-        (run_query,) = tools
+    class React:
+        suggestions: list = []
 
-        def call(**inputs):
-            run_query("hpv AND uptake")
+        def __init__(self, signature, tools, max_iters):
+            (self.run_query,) = tools
+
+        def resume(self, call, **inputs):
+            self.run_query("hpv AND uptake")
             return dspy.Prediction(
-                search_queries=react.suggestions, history=dspy.History(messages=[])
+                search_queries=React.suggestions, reasoning="", trajectory={}
             )
 
-        return call
-
-    react.suggestions = []
-    monkeypatch.setattr(sparse_search.dspy, "ReAct", react)
+    react = React
+    monkeypatch.setattr(sparse_search, "ResumableReAct", React)
 
     def search(query, community, page=1):
         runs.append((query.query, page))
@@ -101,3 +102,48 @@ def test_the_rationale_is_kept(agent):
     react.suggestions = [suggestion("hpv AND uptake", 100, "the core of the question")]
 
     assert generate().search_queries[0].rationale == "the core of the question"
+
+
+def test_a_resumed_run_takes_totals_from_the_queries_it_already_ran(monkeypatch):
+    """A restarted worker mustn't pay DESTINY again for what the saved turns hold."""
+    ran = {
+        "tool_name_0": "run_query",
+        "tool_args_0": {"query": "hpv AND refusal"},
+        "turn_0": 0,
+        "observation_0": {
+            "results": [],
+            "total_count": 30,
+            "is_total_lower_bound": False,
+        },
+        "tool_name_1": "submit",
+        "tool_args_1": {},
+        "turn_1": 1,
+    }
+
+    class React:
+        def __init__(self, signature, tools, max_iters):
+            pass
+
+        def resume(self, call, **inputs):
+            return dspy.Prediction(
+                search_queries=[suggestion("hpv AND refusal", 10)],
+                reasoning="",
+                trajectory=call.trajectory,
+            )
+
+    monkeypatch.setattr(sparse_search, "ResumableReAct", React)
+    call = sparse_search.AgentCall(
+        trajectory=ran, idx=1, thought="", tool_name="submit", tool_args={}
+    )
+
+    def search(*args, **kwargs):
+        raise AssertionError("the saved total should be used")
+
+    with patch("research_mapper.tools.sparse_search.search_references", search):
+        result = SparseQueryGenerator().resume(
+            call, user_query=UserQuery(query="q"), community=RepoCommunity.HPV
+        )
+
+    assert [(q.query, q.total) for q in result.search_queries] == [
+        ("hpv AND refusal", 30)
+    ]

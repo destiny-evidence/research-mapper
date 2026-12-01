@@ -64,12 +64,17 @@ def suggest(monkeypatch, module, field, values) -> list:
 
 
 def suggest_queries(monkeypatch, *queries) -> list:
-    return suggest(
-        monkeypatch,
-        sparse_query.SparseQueryGenerator,
-        "search_queries",
-        [SearchQuery(**q) for q in queries],
-    )
+    """Stand in for the query agent, which the step drives a call at a time."""
+    calls: list = []
+
+    def fake_resume(self, step, **kwargs):
+        calls.append(kwargs)
+        return dspy.Prediction(
+            search_queries=[SearchQuery(**q) for q in queries], reasoning="because"
+        )
+
+    monkeypatch.setattr(sparse_query.SparseQueryGenerator, "resume", fake_resume)
+    return calls
 
 
 def suggest_criteria(monkeypatch, *criteria) -> list:

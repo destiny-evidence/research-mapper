@@ -137,6 +137,21 @@ class StepContext:
             raise LookupError(msg)
         return payload
 
+    def operation_artifacts[T: BaseModel](self, artifact: ArtifactSpec[T]) -> list[T]:
+        """Every version of an artifact this operation wrote, oldest first.
+
+        For artifacts written as a series of parts, such as an agent's turns, where
+        the session's current version is only the last part.
+        """
+        with self._sf() as db:
+            payloads = db.scalars(
+                select(Artifact.payload)
+                .where(Artifact.operation_id == self.operation_id)
+                .where(Artifact.type == artifact.name)
+                .order_by(Artifact.version)
+            ).all()
+        return [artifact.model.model_validate(payload) for payload in payloads]
+
     def write_artifact[T: BaseModel](
         self, artifact: ArtifactSpec[T], payload: T
     ) -> int:

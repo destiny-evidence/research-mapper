@@ -63,7 +63,7 @@ export function parseReasoning(text) {
   return { intro, steps };
 }
 
-function headed(line) {
+export function headed(line) {
   const match = line.match(HEADED);
   if (!match) return { title: null, lines: [line] };
   return { title: match[1], lines: match[2] ? [match[2]] : [] };

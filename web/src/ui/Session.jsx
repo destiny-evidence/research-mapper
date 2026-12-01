@@ -26,6 +26,13 @@ import {
   WANTED,
 } from "./artifacts/index.jsx";
 import { Reasoning } from "./Reasoning.jsx";
+import {
+  AGENT_STEPS,
+  Activity,
+  AgentActivity,
+  thoughtsByCall,
+  useActivity,
+} from "./Activity.jsx";
 import { Questions } from "./Questions.jsx";
 import { ForkButton, ForkConfirm } from "./Fork.jsx";
 import { Download, Fork, Spinner } from "./Icons.jsx";
@@ -383,6 +390,17 @@ export function Body({
 }) {
   const table = stepReferences(row.type, refs, row.state);
   const loop = artifact("concept_filter_loop");
+  const turns = useActivity(
+    refs?.sessionId,
+    row.operation,
+    AGENT_STEPS.has(row.type),
+  );
+  // The thought behind each clarifying question: from the saved turns, or for
+  // sessions from before them, the loop the step paused with.
+  const trajectory = turns.length ? thoughtsByCall(turns) : loop?.trajectory;
+  // Every turn the agent took, where there are saved turns to show.
+  const explained = (text) =>
+    turns.length ? <AgentActivity turns={turns} /> : <Reasoning text={text} />;
 
   if (row.state === "failed") {
     const other = Object.values(MAP_TAILS).find(
@@ -433,7 +451,7 @@ export function Body({
         ) : null}
         <Questions
           decisions={forkable}
-          trajectory={loop?.trajectory}
+          trajectory={trajectory}
           busy={busy}
           onFork={onFork}
         />
@@ -448,7 +466,7 @@ export function Body({
             </button>
           </div>
         ) : null}
-        <Reasoning text={suggestion?.reasoning} />
+        {explained(suggestion?.reasoning)}
       </>
     );
   }
@@ -467,11 +485,15 @@ export function Body({
             }
           />
         </div>
-        <div class="note" style="margin-top: 11px;">
-          {row.operation.status === "pending"
-            ? "Queued"
-            : progressText(progress)}
-        </div>
+        {row.operation.status !== "pending" && turns.length ? (
+          <Activity turns={turns} running />
+        ) : (
+          <div class="note" style="margin-top: 11px;">
+            {row.operation.status === "pending"
+              ? "Queued"
+              : progressText(progress)}
+          </div>
+        )}
         {table}
       </>
     );
@@ -500,11 +522,11 @@ export function Body({
       )}
       <Questions
         decisions={forkable}
-        trajectory={loop?.trajectory}
+        trajectory={trajectory}
         busy={busy}
         onFork={onFork}
       />
-      <Reasoning text={reasoning} />
+      {explained(reasoning)}
       {table}
     </>
   );

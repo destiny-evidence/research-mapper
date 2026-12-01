@@ -1,18 +1,26 @@
 import difflib
 import logging
+from typing import Any
 
 import dspy
 from rdflib import Graph
 
 from research_mapper.models.common import UserQuery
-from research_mapper.models.react import Step
+from research_mapper.models.react import AgentCall
 from research_mapper.models.taxonomy_search import (
     ClarificationOptions,
     Concept,
     ConceptFilterGroup,
     IndexedVocab,
 )
-from research_mapper.modules.react import ResumableReAct, reasoning_from_history
+from research_mapper.modules.react import (
+    NOT_RUN,
+    SUBMIT,
+    ResumableReAct,
+    describe_call,
+    reasoning_from_history,
+    shorten,
+)
 from research_mapper.signatures.taxonomy_search import (
     GatherEvidenceFromConceptFilters,
     TaxonomyConceptFiltersFromUserQuery,
@@ -49,7 +57,7 @@ class UnknownConceptRefError(ValueError):
 class TaxonomyConceptFilterGenerator(dspy.Module):
     """
     Generates a set of taxonomy concepts to filter references with, driving a
-    ResumableReAct agent step by step so every reasoning step can be shown
+    ResumableReAct agent a call at a time so every call can be shown
     live, and so ask_for_clarification/mark_unsatisfiable can be answered or
     inspected by this caller before their (otherwise trivial) tool bodies
     ever run — neither tool touches the TUI or holds any state itself. The
@@ -67,7 +75,7 @@ class TaxonomyConceptFilterGenerator(dspy.Module):
         """
         Runs an agent to interactively generate a set of concepts to filter references on.
         A thin, blocking caller of start()/resume(). It just keeps approving every
-        step, answering clarifications via self.ui, until the run finishes. The
+        call, answering clarifications via self.ui, until the run finishes. The
         workflow-engine's GenerateConceptFilters step is the other caller of
         start()/resume(): same underlying interface, different (non-blocking,
         persist-and-suspend) answer to "what do we do at a clarification".
@@ -79,10 +87,10 @@ class TaxonomyConceptFilterGenerator(dspy.Module):
         """
         unsatisfiable_reason: str | None = None
         result = self.start(user_query=user_query, indexed=indexed, graph=graph)
-        while isinstance(result, Step):
+        while isinstance(result, AgentCall):
             if self.ui is not None:
-                self.ui.print_reasoning(f"Step {result.idx}", result.thought)
-            outcome = self.classify_step(result)
+                self.ui.print_reasoning(f"AgentCall {result.idx}", result.thought)
+            outcome = self.classify_call(result)
             if isinstance(outcome, str):
                 unsatisfiable_reason = outcome
             elif isinstance(outcome, ClarificationOptions) and self.ui is not None:
@@ -104,11 +112,11 @@ class TaxonomyConceptFilterGenerator(dspy.Module):
         graph: Graph,
         *,
         can_ask: bool | None = None,
-    ) -> Step | dspy.Prediction:
+    ) -> AgentCall | dspy.Prediction:
         """
-        Begins a run, the resumable counterpart to forward(): returns a Step
+        Begins a run, the resumable counterpart to forward(): returns an AgentCall
         for the caller to drive further (deciding for itself how to answer a
-        clarification, and how/whether to persist the Step across a suspend
+        clarification, and how/whether to persist the AgentCall across a suspend
         boundary), or the final, validated Prediction once the run finishes.
         """
         self.agent = self.build_agent(indexed, graph, can_ask=can_ask)
@@ -121,25 +129,25 @@ class TaxonomyConceptFilterGenerator(dspy.Module):
 
     def resume(
         self,
-        step: Step | None,
+        call: AgentCall | None,
         user_query: UserQuery,
         indexed: IndexedVocab,
         graph: Graph,
         *,
         can_ask: bool | None = None,
-    ) -> Step | dspy.Prediction:
+    ) -> AgentCall | dspy.Prediction:
         """
         Advances a run by one iteration, the resumable counterpart to what
         used to be forward()'s internal loop body. Rebuilds the agent fresh
         on every call: ResumableReAct carries no per-run state on self, only
         the compiled program (tools/predictors), the run's actual progress
-        lives entirely in `step.trajectory`. So this is cheap and behaves
+        lives entirely in `call.trajectory`. So this is cheap and behaves
         identically to reusing one instance across a run.
         """
         self.agent = self.build_agent(indexed, graph, can_ask=can_ask)
         return self._validated(
             self.agent.resume(
-                step,
+                call,
                 user_query=user_query,
                 available_concepts=self.concept_listing(indexed),
             ),
@@ -147,28 +155,28 @@ class TaxonomyConceptFilterGenerator(dspy.Module):
         )
 
     def _validated(
-        self, result: Step | dspy.Prediction, indexed: IndexedVocab
-    ) -> Step | dspy.Prediction:
-        if not isinstance(result, Step):
+        self, result: AgentCall | dspy.Prediction, indexed: IndexedVocab
+    ) -> AgentCall | dspy.Prediction:
+        if not isinstance(result, AgentCall):
             self.validate_filter_groups(result.filter_groups, indexed)
         return result
 
-    def classify_step(self, step: Step) -> str | ClarificationOptions | None:
+    def classify_call(self, call: AgentCall) -> str | ClarificationOptions | None:
         """
         The one place that knows which of this module's own tools are
         meaningful pause points and what they mean, so every caller (the
         TUI's forward(), the workflow engine's GenerateConceptFilters step)
         dispatches on the same pre-classified outcome instead of each
-        re-deriving "what does this tool_name mean" from a Step's raw
+        re-deriving "what does this tool_name mean" from an AgentCall's raw
         tool_name/tool_args itself.
         :return: the give-up reason (str) if the agent gave up, the parsed
             clarification request if it's asking the user something, or None
-            if this step isn't a pause point at all, just call resume()
+            if this call isn't a pause point at all, just call resume()
         """
-        if step.tool_name in GIVE_UP_TOOLS:
-            return step.tool_args["reason"]
-        if step.tool_name == CLARIFY_TOOL:
-            return ClarificationOptions(**step.tool_args["request"])
+        if call.tool_name in GIVE_UP_TOOLS:
+            return call.tool_args["reason"]
+        if call.tool_name == CLARIFY_TOOL:
+            return ClarificationOptions(**call.tool_args["request"])
         return None
 
     def validate_filter_groups(
@@ -318,3 +326,71 @@ class ConceptEvidenceRetriever(dspy.Module):
             stopping_reason=prediction.stopping_reason,
             reasoning=reasoning_from_history(prediction.history),
         )
+
+
+LISTED = 3
+
+
+def _labels(observation: Any) -> str:
+    """How many concepts came back, and the first few of their labels."""
+    if not isinstance(observation, list):
+        return shorten(observation)
+    labels = [
+        item.get("label") if isinstance(item, dict) else getattr(item, "label", item)
+        for item in observation
+    ]
+    count = f"{len(labels)} concept{'' if len(labels) == 1 else 's'}"
+    if not labels:
+        return "no concepts"
+    more = "…" if len(labels) > LISTED else ""
+    return f"{count}: {', '.join(map(str, labels[:LISTED]))}{more}"
+
+
+def describe_concept_call(
+    tool: str, args: dict[str, Any], observation: Any
+) -> tuple[str, str]:
+    """A concept agent's call, read plainly."""
+    ran = observation is not NOT_RUN
+    match tool:
+        case "list_schemes":
+            schemes = observation if isinstance(observation, list) else []
+            return (
+                "Listed the taxonomy's schemes",
+                f"{len(schemes)} schemes" if ran else "",
+            )
+        case "list_concepts_in_scheme":
+            return f"Listed the concepts in {args.get('scheme')}", _labels(
+                observation
+            ) if ran else ""
+        case "lookup_concepts":
+            return f"Looked up “{args.get('label')}”", _labels(
+                observation
+            ) if ran else ""
+        case "get_concept_detail":
+            label = observation.get("label") if isinstance(observation, dict) else None
+            return f"Read concept {args.get('local_ref')}", (label or "") if ran else ""
+        case "get_broader":
+            return f"Looked above concept {args.get('local_ref')}", _labels(
+                observation
+            ) if ran else ""
+        case "get_narrower":
+            return f"Looked under concept {args.get('local_ref')}", _labels(
+                observation
+            ) if ran else ""
+        case _ if tool == CLARIFY_TOOL:
+            question = (args.get("request") or {}).get("question", "")
+            answer = (
+                ", ".join(map(str, observation))
+                if isinstance(observation, list)
+                else ""
+            )
+            return f"Asked you: {question}", answer
+        case _ if tool in GIVE_UP_TOOLS:
+            return "Gave up", shorten(args.get("reason", ""))
+        case _ if tool == SUBMIT:
+            groups = args.get("filter_groups") or []
+            return (
+                f"Chose {len(groups)} concept filter group{'' if len(groups) == 1 else 's'}",
+                "",
+            )
+    return describe_call(tool, args, observation)

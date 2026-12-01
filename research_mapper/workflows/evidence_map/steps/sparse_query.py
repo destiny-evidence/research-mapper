@@ -13,6 +13,7 @@ from research_mapper.models.common import UserQuery
 from research_mapper.models.sparse_search import MAX_RETRIEVABLE, SearchQuery
 from research_mapper.taxonomy import RepoCommunity
 from research_mapper.workflows.evidence_map import artifacts
+from research_mapper.workflows.evidence_map.agent_loop import AgentLoop
 from research_mapper.workflows.evidence_map.context import EvidenceMapContext
 from research_mapper.workflows.evidence_map.pipeline import SparseQueryGenerator
 
@@ -43,11 +44,18 @@ class EnhanceSparseQuery(Step[SparseQueryParams, EvidenceMapContext]):
         """Suggest tested queries, then keep the searches and amounts the user chose."""
 
         def generate(seed: int) -> artifacts.SearchQueries:
+            generator = SparseQueryGenerator()
+            user_query = UserQuery(query=ctx.research_session.question)
+            community = RepoCommunity(ctx.research_session.community)
+            # A turn at a time, each saved as it comes: the UI shows them while the
+            # agent works, and a restarted worker carries on from the last.
             with reroll(seed):
-                prediction = SparseQueryGenerator()(
-                    user_query=UserQuery(query=ctx.research_session.question),
-                    community=RepoCommunity(ctx.research_session.community),
-                )
+                prediction = AgentLoop(
+                    ctx,
+                    lambda step: generator.resume(
+                        step, user_query=user_query, community=community
+                    ),
+                ).run()
             return artifacts.SearchQueries(
                 queries=prediction.search_queries, reasoning=prediction.reasoning
             )

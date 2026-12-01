@@ -439,7 +439,7 @@ def test_retrieve_evidence_by_concepts_tool_returns_structured_summaries(
 
 def test_ask_for_clarification_must_not_execute():
     """A ResumableReAct caller always supplies the answer via
-    Step.with_observation() before resume() would call this — see
+    AgentCall.with_observation() before resume() would call this — see
     modules/taxonomy_search.py. This exists purely for its name/docstring/
     argument schema, so the agent has something to reason about calling."""
     with pytest.raises(AssertionError, match="caller always supplies the answer"):

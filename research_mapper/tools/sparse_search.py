@@ -1,5 +1,5 @@
 import logging
-from typing import Annotated
+from typing import Annotated, Any
 
 from research_mapper.config import get_destiny_client
 from research_mapper.destiny import evidence_from_destiny_reference
@@ -134,6 +134,11 @@ class QueryRunner:
         result = search_references(query=lucene, community=self.community, page=page)
         self.totals[lucene.query] = result.total_count
         return RetrievalPageResult.from_page(result, number=page)
+
+    def remember(self, query: str, observation: Any) -> None:
+        """Take a total from a run_query result saved earlier, for a resumed run."""
+        page = RetrievalPageResult.model_validate(observation)
+        self.totals[LuceneQuery(query=query).query] = page.total_count
 
     def total(self, query: str) -> int:
         """The query's total, running it if the agent never did."""

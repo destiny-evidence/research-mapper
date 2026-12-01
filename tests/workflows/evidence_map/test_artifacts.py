@@ -49,6 +49,9 @@ PAYLOADS: dict[ArtifactType, dict] = {
         "step": {"idx": 0, "thought": "t", "tool_name": "ask", "tool_args": {}},
         "trajectory": [["thought_0", "t"], ["tool_name_0", "ask"]],
     },
+    ArtifactType.AGENT_TURN: {
+        "entries": [["thought_0", "t"], ["tool_name_0", "run_query"], ["turn_0", 0]],
+    },
     ArtifactType.SUGGESTED_MAP_DIMENSIONS: {
         "dimensions": [{"name": "Setting", "description": "where"}]
     },

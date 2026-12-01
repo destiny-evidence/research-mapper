@@ -9,7 +9,7 @@ from research_mapper.engine.context import StepContext
 from research_mapper.engine.registry import Step
 from research_mapper.engine.views import AskSpec
 from research_mapper.models.common import UserQuery
-from research_mapper.models.react import Step as LoopStep
+from research_mapper.models.react import AgentCall
 from research_mapper.models.taxonomy_search import (
     ClarificationOptions,
     ConceptFilterGroup,
@@ -26,6 +26,7 @@ from research_mapper.taxonomy import (
     require_taxonomy,
 )
 from research_mapper.workflows.evidence_map import artifacts
+from research_mapper.workflows.evidence_map.agent_loop import AgentLoop
 
 
 class ConceptFilterResult(Protocol):
@@ -57,35 +58,37 @@ class GenerateConceptFilters(Step[GenerateConceptFiltersParams, StepContext]):
         generator = TaxonomyConceptFilterGenerator()
         user_query = UserQuery(query=ctx.research_session.question)
 
-        def advance(step: LoopStep | None) -> LoopStep | ConceptFilterResult:
+        def advance(call: AgentCall | None) -> AgentCall | ConceptFilterResult:
             # can_ask=True: this generator has no self.ui (nothing to block
             # on), but the worker still needs ask_for_clarification available
             # as a tool — it just answers it via ctx.ask() below instead.
             return generator.resume(
-                step, user_query=user_query, indexed=indexed, graph=graph, can_ask=True
+                call, user_query=user_query, indexed=indexed, graph=graph, can_ask=True
             )
 
-        saved = ctx.get_artifact(artifacts.CONCEPT_FILTER_LOOP)
-        result = (
-            LoopStep.model_validate({**saved.step, "trajectory": saved.trajectory})
-            if saved
-            else advance(None)
-        )
-        while isinstance(result, LoopStep):
-            outcome = generator.classify_step(result)
+        loop = AgentLoop(ctx, advance)
+
+        def on_call(call: AgentCall) -> AgentCall:
+            outcome = generator.classify_call(call)
             if isinstance(outcome, str):
                 raise UnsatisfiableQuery(outcome)
             if isinstance(outcome, ClarificationOptions):
-                ctx.write_artifact(
-                    artifacts.CONCEPT_FILTER_LOOP,
-                    artifacts.LoopState(
-                        step=result.model_dump(mode="json", exclude={"trajectory"}),
-                        trajectory=result.trajectory,
-                    ),
-                )
-                answer = ctx.ask(f"clarify:{result.idx}", _spec(outcome))
-                result = result.with_observation([a["option"] for a in answer])
-            result = advance(result)
+                # Saved before pausing, so the answer resumes this very call.
+                loop.save(call.trajectory)
+                answer = ctx.ask(f"clarify:{call.idx}", _spec(outcome))
+                return call.with_observation([a["option"] for a in answer])
+            return call
+
+        # Runs paused before turns were saved one at a time resume from their loop.
+        paused = ctx.operation_artifacts(artifacts.CONCEPT_FILTER_LOOP)
+        start = (
+            AgentCall.model_validate(
+                {**paused[-1].step, "trajectory": paused[-1].trajectory}
+            )
+            if paused
+            else None
+        )
+        result = loop.run(on_call, start=start)
 
         filters: ConceptFilterResult = result
         label_by_ref = {

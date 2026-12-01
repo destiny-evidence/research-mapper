@@ -28,6 +28,7 @@ class ArtifactType(StrEnum):
     SUGGESTED_CONCEPT_FILTERS = auto()
     CONCEPT_FILTERS = auto()
     CONCEPT_FILTER_LOOP = auto()
+    AGENT_TURN = auto()
     SUGGESTED_MAP_DIMENSIONS = auto()
     MAP_DIMENSIONS = auto()
     SUGGESTED_DIMENSION_SUBTOPICS = auto()
@@ -85,10 +86,23 @@ class ConceptFilters(BaseModel):
 
 
 class LoopState(BaseModel):
-    """A paused ResumableReAct run: one proposed Step, ready to resume from."""
+    """A paused ResumableReAct run: one proposed AgentCall, ready to resume from.
+
+    Only read now, to resume concept-filter runs paused before AGENT_TURN.
+    """
 
     step: dict[str, Any]
     trajectory: Ordered
+
+
+class AgentTurn(BaseModel):
+    """
+    What an agent's trajectory gained since the last part was written: one turn's
+    thought and calls, and the observations of calls since run. An operation's parts,
+    merged in order, are its whole trajectory.
+    """
+
+    entries: Ordered
 
 
 class MapDimensions(BaseModel):
@@ -116,6 +130,7 @@ SUGGESTED_CONCEPT_FILTERS = ArtifactSpec(
 )
 CONCEPT_FILTERS = ArtifactSpec(ArtifactType.CONCEPT_FILTERS, ConceptFilters)
 CONCEPT_FILTER_LOOP = ArtifactSpec(ArtifactType.CONCEPT_FILTER_LOOP, LoopState)
+AGENT_TURN = ArtifactSpec(ArtifactType.AGENT_TURN, AgentTurn)
 SUGGESTED_MAP_DIMENSIONS = ArtifactSpec(
     ArtifactType.SUGGESTED_MAP_DIMENSIONS, MapDimensions
 )
@@ -139,6 +154,7 @@ ARTIFACTS: dict[ArtifactType, ArtifactSpec[Any]] = {
         SUGGESTED_CONCEPT_FILTERS,
         CONCEPT_FILTERS,
         CONCEPT_FILTER_LOOP,
+        AGENT_TURN,
         SUGGESTED_MAP_DIMENSIONS,
         MAP_DIMENSIONS,
         SUGGESTED_DIMENSION_SUBTOPICS,

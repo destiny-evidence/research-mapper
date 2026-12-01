@@ -247,6 +247,30 @@ input, textarea, select {
 .reasoning-steps li::marker { color: var(--faint); }
 .reasoning-title { color: var(--ink); font-weight: 600; margin-bottom: 2px; }
 
+/* agent activity ---------------------------------------------------------- */
+.activity {
+  margin: 12px 0 0; padding-left: 22px; max-width: 760px;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.6; color: var(--text);
+}
+.reasoning-text .activity { margin-top: 0; }
+.activity-turn { margin-bottom: 10px; }
+.activity-turn:last-child { margin-bottom: 0; }
+.activity-turn::marker { color: var(--faint); }
+.activity-thought p { margin: 0 0 4px; }
+.activity-thought strong { color: var(--ink); font-weight: 600; }
+.activity-calls { list-style: none; margin: 2px 0 0; padding: 0; }
+.activity-call { display: flex; flex-wrap: wrap; gap: 0 8px; color: var(--muted); }
+.activity-call::before { content: "·"; color: var(--faint); }
+.activity-summary { color: var(--ink); overflow-wrap: anywhere; }
+.activity-outcome { display: inline-flex; align-items: center; overflow-wrap: anywhere; }
+.activity-call.failed .activity-outcome { color: var(--red); }
+.activity-head[aria-expanded="false"] { border-bottom: 0; }
+.activity-next { list-style: none; margin-left: -22px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.activity-head {
+  display: flex; width: 100%; align-items: center; justify-content: space-between;
+  border: 0; border-bottom: 1px solid var(--line-2); font: inherit; text-align: left; cursor: pointer;
+}
+
 /* shared bits ------------------------------------------------------------- */
 .bar { height: 4px; background: var(--chip); max-width: 560px; overflow: hidden; }
 .bar > div { height: 4px; background: var(--ink); }

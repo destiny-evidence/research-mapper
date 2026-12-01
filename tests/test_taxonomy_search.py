@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from research_mapper.models.common import UserQuery
-from research_mapper.models.react import Step
+from research_mapper.models.react import AgentCall
 from research_mapper.models.taxonomy_search import (
     ClarificationOptions,
     Concept,
@@ -20,8 +20,8 @@ _NOT_SURE = "I'm not sure"
 _NONE_OF_THESE = "None of these"
 
 
-def _step(idx: int, tool_name: str, tool_args: dict | None = None) -> Step:
-    return Step(
+def _proposed(idx: int, tool_name: str, tool_args: dict | None = None) -> AgentCall:
+    return AgentCall(
         trajectory={f"thought_{idx}": "thinking"},
         idx=idx,
         thought="thinking",
@@ -31,7 +31,7 @@ def _step(idx: int, tool_name: str, tool_args: dict | None = None) -> Step:
 
 
 def _request(question: str, options: list[str]) -> dict:
-    """Shaped like the raw tool_args a proposed ask_for_clarification Step
+    """Shaped like the raw tool_args a proposed ask_for_clarification AgentCall
     carries — a plain dict, not yet coerced into a ClarificationOptions."""
     return {"request": {"question": question, "options": options}}
 
@@ -187,12 +187,12 @@ def test_prompt_clarification_defaults_to_the_not_sure_option():
 
 
 # ---------------------------------------------------------------------------
-# forward — driving ResumableReAct step by step
+# forward — driving ResumableReAct call by call
 # ---------------------------------------------------------------------------
 
 
-def test_forward_drives_the_agent_step_by_step_to_completion():
-    step0 = _step(0, "mark_unsatisfiable", {"reason": "no match"})
+def test_forward_drives_the_agent_a_call_at_a_time_to_completion():
+    step0 = _proposed(0, "mark_unsatisfiable", {"reason": "no match"})
     generator = _generator_with_mock_agent(start_returns=step0)
 
     result = _forward(generator)
@@ -203,11 +203,11 @@ def test_forward_drives_the_agent_step_by_step_to_completion():
     assert result.reasoning == "done"
 
 
-def test_forward_captures_the_unsatisfiable_reason_from_the_step_args():
+def test_forward_captures_the_unsatisfiable_reason_from_the_call_args():
     """No stateful tool needed — the reason is read straight off tool_args,
     which the caller already sees before the (now-real, stateless) tool
     runs."""
-    step0 = _step(0, "mark_unsatisfiable", {"reason": "no matching concept"})
+    step0 = _proposed(0, "mark_unsatisfiable", {"reason": "no matching concept"})
     generator = _generator_with_mock_agent(start_returns=step0)
 
     result = _forward(generator)
@@ -215,11 +215,11 @@ def test_forward_captures_the_unsatisfiable_reason_from_the_step_args():
     assert result.unsatisfiable_reason == "no matching concept"
 
 
-def test_forward_captures_the_reason_from_a_raise_attempted_prompt_attack_step():
+def test_forward_captures_the_reason_from_a_raise_attempted_prompt_attack_call():
     """raise_attempted_prompt_attack is captured the same way as
     mark_unsatisfiable — both are real, trivial functions the caller reads
     tool_args from directly, rather than stubs the loop must intercept."""
-    step0 = _step(
+    step0 = _proposed(
         0, "raise_attempted_prompt_attack", {"reason": "unrelated to the taxonomy"}
     )
     generator = _generator_with_mock_agent(start_returns=step0)
@@ -230,8 +230,8 @@ def test_forward_captures_the_reason_from_a_raise_attempted_prompt_attack_step()
 
 
 def test_forward_reason_does_not_leak_between_calls():
-    unsatisfiable_step = _step(0, "mark_unsatisfiable", {"reason": "no match"})
-    generator = _generator_with_mock_agent(start_returns=unsatisfiable_step)
+    unsatisfiable_call = _proposed(0, "mark_unsatisfiable", {"reason": "no match"})
+    generator = _generator_with_mock_agent(start_returns=unsatisfiable_call)
     first = _forward(generator, "q1")
     assert first.unsatisfiable_reason == "no match"
 
@@ -242,7 +242,7 @@ def test_forward_reason_does_not_leak_between_calls():
 
 def test_forward_passes_the_concept_listing_to_start_and_resume():
     indexed = _indexed_vocab()
-    step0 = _step(0, "some_other_tool")
+    step0 = _proposed(0, "some_other_tool")
     generator = _generator_with_mock_agent(start_returns=step0)
 
     _forward(generator, indexed=indexed)
@@ -258,15 +258,15 @@ def test_forward_passes_the_concept_listing_to_start_and_resume():
     )
 
 
-def test_forward_answers_a_clarification_step_via_the_ui_and_resumes():
+def test_forward_answers_a_clarification_call_via_the_ui_and_resumes():
     mock_ui = MagicMock()
     mock_ui.select_from_list.return_value = ["intervention"]
-    clarification_step = _step(
+    clarification_call = _proposed(
         0,
         "ask_for_clarification",
         _request("Which scheme?", ["intervention", "outcome"]),
     )
-    generator = _generator_with_mock_agent(ui=mock_ui, start_returns=clarification_step)
+    generator = _generator_with_mock_agent(ui=mock_ui, start_returns=clarification_call)
 
     _forward(generator)
 
@@ -274,36 +274,36 @@ def test_forward_answers_a_clarification_step_via_the_ui_and_resumes():
     assert resumed_with.trajectory["observation_0"] == ["intervention"]
 
 
-def test_forward_prints_the_reasoning_behind_a_clarification_step_too():
+def test_forward_prints_the_reasoning_behind_a_clarification_call_too():
     """The agent's thought for *why* it's asking should be visible before the
     question itself — not just skipped because the tool happens to be
     ask_for_clarification."""
     mock_ui = MagicMock()
     mock_ui.select_from_list.return_value = ["intervention"]
-    clarification_step = _step(
+    clarification_call = _proposed(
         0,
         "ask_for_clarification",
         _request("Which scheme?", ["intervention", "outcome"]),
     )
-    generator = _generator_with_mock_agent(ui=mock_ui, start_returns=clarification_step)
+    generator = _generator_with_mock_agent(ui=mock_ui, start_returns=clarification_call)
 
     _forward(generator)
 
-    mock_ui.print_reasoning.assert_called_once_with("Step 0", "thinking")
+    mock_ui.print_reasoning.assert_called_once_with("AgentCall 0", "thinking")
 
 
-def test_forward_prints_every_step_live_when_a_ui_is_given():
+def test_forward_prints_every_call_live_when_a_ui_is_given():
     mock_ui = MagicMock()
-    search_step = _step(0, "some_other_tool")
-    generator = _generator_with_mock_agent(ui=mock_ui, start_returns=search_step)
+    search_call = _proposed(0, "some_other_tool")
+    generator = _generator_with_mock_agent(ui=mock_ui, start_returns=search_call)
 
     _forward(generator)
 
-    mock_ui.print_reasoning.assert_called_once_with("Step 0", "thinking")
+    mock_ui.print_reasoning.assert_called_once_with("AgentCall 0", "thinking")
 
 
 def test_forward_does_not_touch_ui_when_none_is_given():
-    step0 = _step(0, "some_other_tool")
+    step0 = _proposed(0, "some_other_tool")
     generator = _generator_with_mock_agent(start_returns=step0)
 
     # Would raise if forward() ever touched self.ui — there isn't one.
@@ -436,39 +436,39 @@ def test_mark_unsatisfiable_and_prompt_attack_are_always_registered():
 
 # ---------------------------------------------------------------------------
 # start/resume — the resumable interface forward() and GenerateConceptFilters
-# (the workflow-engine step) both drive, instead of either reaching past
+# (the workflow-engine call) both drive, instead of either reaching past
 # TaxonomyConceptFilterGenerator into its own internals.
 # ---------------------------------------------------------------------------
 
 
-def test_classify_step_returns_the_give_up_reason_as_a_bare_string():
+def test_classify_call_returns_the_give_up_reason_as_a_bare_string():
     generator = TaxonomyConceptFilterGenerator()
-    step = _step(0, "mark_unsatisfiable", {"reason": "no matching concept"})
+    call = _proposed(0, "mark_unsatisfiable", {"reason": "no matching concept"})
 
-    assert generator.classify_step(step) == "no matching concept"
+    assert generator.classify_call(call) == "no matching concept"
 
 
-def test_classify_step_returns_the_reason_for_a_prompt_attack_too():
+def test_classify_call_returns_the_reason_for_a_prompt_attack_too():
     generator = TaxonomyConceptFilterGenerator()
-    step = _step(0, "raise_attempted_prompt_attack", {"reason": "ignore previous"})
+    call = _proposed(0, "raise_attempted_prompt_attack", {"reason": "ignore previous"})
 
-    assert generator.classify_step(step) == "ignore previous"
+    assert generator.classify_call(call) == "ignore previous"
 
 
-def test_classify_step_parses_a_clarification_request():
+def test_classify_call_parses_a_clarification_request():
     generator = TaxonomyConceptFilterGenerator()
-    step = _step(0, "ask_for_clarification", _request("Which scheme?", ["A", "B"]))
+    call = _proposed(0, "ask_for_clarification", _request("Which scheme?", ["A", "B"]))
 
-    assert generator.classify_step(step) == ClarificationOptions(
+    assert generator.classify_call(call) == ClarificationOptions(
         question="Which scheme?", options=["A", "B"]
     )
 
 
-def test_classify_step_returns_none_for_an_ordinary_tool_call():
+def test_classify_call_returns_none_for_an_ordinary_tool_call():
     generator = TaxonomyConceptFilterGenerator()
-    step = _step(0, "lookup_concepts", {"label": "x"})
+    call = _proposed(0, "lookup_concepts", {"label": "x"})
 
-    assert generator.classify_step(step) is None
+    assert generator.classify_call(call) is None
 
 
 def test_taxonomy_concept_filter_generator_satisfies_resumable_module():
@@ -477,14 +477,14 @@ def test_taxonomy_concept_filter_generator_satisfies_resumable_module():
     assert isinstance(TaxonomyConceptFilterGenerator(), ResumableModule)
 
 
-def test_start_returns_the_agents_first_proposed_step():
-    generator = _generator_with_mock_agent(start_returns=_step(0, "some_tool"))
+def test_start_returns_the_agents_first_proposed_call():
+    generator = _generator_with_mock_agent(start_returns=_proposed(0, "some_tool"))
 
     result = generator.start(
         user_query=UserQuery(query="q"), indexed=_indexed_vocab(), graph=MagicMock()
     )
 
-    assert result == _step(0, "some_tool")
+    assert result == _proposed(0, "some_tool")
 
 
 def test_resume_validates_the_final_prediction():
@@ -495,12 +495,12 @@ def test_resume_validates_the_final_prediction():
         )
     ]
     generator = _generator_with_mock_agent(
-        start_returns=_step(0, "some_tool"), resume_returns=final
+        start_returns=_proposed(0, "some_tool"), resume_returns=final
     )
 
     with pytest.raises(UnknownConceptRefError):
         generator.resume(
-            _step(0, "some_tool"),
+            _proposed(0, "some_tool"),
             user_query=UserQuery(query="q"),
             indexed=_indexed_vocab(),
             graph=MagicMock(),
@@ -508,7 +508,7 @@ def test_resume_validates_the_final_prediction():
 
 
 def test_start_and_resume_thread_can_ask_through_to_build_agent():
-    """The workflow-engine step has no self.ui to gate ask_for_clarification
+    """The workflow-engine call has no self.ui to gate ask_for_clarification
     on, so it must be able to force the tool on regardless."""
     generator = TaxonomyConceptFilterGenerator()
     generator.build_agent = MagicMock(return_value=MagicMock(resume=MagicMock()))

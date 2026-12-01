@@ -555,3 +555,98 @@ def test_a_search_destiny_refuses_or_fails(
     reply = client.get(f"/sessions/{session.id}/search/", params={"q": "hpv"})
 
     assert reply.status_code == expected
+
+
+def put_turns(db, session, operation, *parts, first_version=1) -> None:
+    for version, entries in enumerate(parts, start=first_version):
+        db.add(
+            Artifact(
+                research_session_id=session.id,
+                operation_id=operation.id,
+                type=ArtifactType.AGENT_TURN,
+                version=version,
+                payload={"entries": [[key, value] for key, value in entries.items()]},
+            )
+        )
+    db.commit()
+
+
+def test_an_agent_steps_turns_are_served_as_they_were_saved(client, db, session):
+    operation = make_operation(
+        db, session, make_user(db, "runner"), type="enhance_sparse_query"
+    )
+    put_turns(
+        db,
+        session,
+        operation,
+        {
+            "thought_0": "Trying one.",
+            "tool_name_0": "run_query",
+            "turn_0": 0,
+            "tool_args_0": {"query": "hpv"},
+        },
+        {
+            "observation_0": {
+                "results": [],
+                "total_count": 12,
+                "is_total_lower_bound": False,
+            },
+            "thought_1": "Done.",
+            "tool_name_1": "submit",
+            "turn_1": 1,
+            "tool_args_1": {"search_queries": [{}]},
+        },
+    )
+
+    reply = client.get(f"/sessions/{session.id}/operations/{operation.id}/activity/")
+
+    assert reply.status_code == 200
+    assert reply.json() == [
+        {
+            "turn": 0,
+            "thought": "Trying one.",
+            "calls": [
+                {
+                    "index": 0,
+                    "tool": "run_query",
+                    "summary": "Ran hpv",
+                    "outcome": "12 matches",
+                    "failed": False,
+                }
+            ],
+        },
+        {
+            "turn": 1,
+            "thought": "Done.",
+            "calls": [
+                {
+                    "index": 1,
+                    "tool": "submit",
+                    "summary": "Suggested 1 search query",
+                    "outcome": None,
+                    "failed": False,
+                }
+            ],
+        },
+    ]
+
+
+def test_only_the_operation_asked_for_is_read(client, db, session):
+    mine = make_operation(db, session, make_user(db, "a"), type="enhance_sparse_query")
+    other = make_operation(db, session, make_user(db, "b"), type="enhance_sparse_query")
+    put_turns(
+        db, session, other, {"tool_name_0": "run_query", "tool_args_0": {"query": "x"}}
+    )
+
+    reply = client.get(f"/sessions/{session.id}/operations/{mine.id}/activity/")
+
+    assert reply.json() == []
+
+
+def test_an_operation_of_another_session_is_a_404(client, db, session):
+    elsewhere = make_session(db, make_user(db, "elsewhere"))
+    operation = make_operation(db, elsewhere, make_user(db, "c"))
+
+    reply = client.get(f"/sessions/{session.id}/operations/{operation.id}/activity/")
+
+    assert reply.status_code == 404

@@ -63,6 +63,10 @@ export const respond = (operationId, answers) =>
 export const retry = (operationId) =>
   request(`/operations/${operationId}/retry/`, { method: "POST" });
 
+/** An agent step's turns so far: thoughts, calls and what came back. */
+export const getActivity = (sessionId, operationId) =>
+  request(`/sessions/${sessionId}/operations/${operationId}/activity/`);
+
 export const getArtifact = (sessionId, type) =>
   request(`/sessions/${sessionId}/artifacts/${type}/`);
 

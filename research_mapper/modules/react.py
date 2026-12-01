@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Callable
 from itertools import groupby
 from typing import Any
 
@@ -14,7 +15,7 @@ from dspy.utils.exceptions import (
     format_error_for_lm,
 )
 
-from research_mapper.models.react import Step
+from research_mapper.models.react import AgentCall, TraceCall, TraceTurn
 
 logger = logging.getLogger(__name__)
 
@@ -25,16 +26,16 @@ SUBMITTED = "Submitted."
 class ResumableReAct(dspy.ReAct):
     """
     A `dspy.ReAct` agent driven one tool call at a time rather than run start to
-    finish in one call: every proposed call is surfaced to the caller as a `Step`
+    finish in one call: every proposed call is surfaced to the caller as an `AgentCall`
     *before* it executes, and only runs once the caller calls `resume()` on it.
     `forward()` (and therefore calling the module directly) is a thin convenience
-    wrapper that keeps approving every step without pausing until the run finishes.
+    wrapper that keeps approving every call without pausing until the run finishes.
 
     The model may propose several calls in one turn. They are queued: each is its own
-    `Step`, in order, and the model takes its next turn only once all of them have
+    `AgentCall`, in order, and the model takes its next turn only once all of them have
     run. The run ends when a `submit` call succeeds, with the signature's outputs.
 
-    The run's state lives entirely in `Step.trajectory`, a plain dict keyed by call
+    The run's state lives entirely in `AgentCall.trajectory`, a plain dict keyed by call
     index so it can be persisted and resumed in another process: `thought_i`,
     `tool_name_i`, `tool_args_i`, `observation_i`, plus `turn_i` (the model turn the
     call came from; absent in trajectories saved before turns could hold several
@@ -66,56 +67,58 @@ class ResumableReAct(dspy.ReAct):
 
     def forward(self, **input_args) -> dspy.Prediction:
         result = self.resume(None, **input_args)
-        while isinstance(result, Step):
+        while isinstance(result, AgentCall):
             result = self.resume(result, **input_args)
         return result
 
-    def start(self, **input_args) -> Step | dspy.Prediction:
+    def start(self, **input_args) -> AgentCall | dspy.Prediction:
         """Equivalent to `resume(None, **input_args)` — begins a new run."""
         return self.resume(None, **input_args)
 
-    def classify_step(self, step: Step) -> None:
+    def classify_call(self, call: AgentCall) -> None:
         """
         A bare ResumableReAct has no domain-specific pause categories of its
-        own, every Step it ever surfaces to a caller just means "call
+        own, every AgentCall it ever surfaces to a caller just means "call
         resume() again". Returning None unconditionally is a valid
-        implementation of ResumableModule's `classify_step(...) -> T | None`
+        implementation of ResumableModule's `classify_call(...) -> T | None`
         for any T a wrapping module (e.g. TaxonomyConceptFilterGenerator)
         might use, it just never contributes an outcome of its own.
         """
         return None
 
-    def resume(self, step: Step | None, **input_args) -> Step | dspy.Prediction:
+    def resume(
+        self, call: AgentCall | None, **input_args
+    ) -> AgentCall | dspy.Prediction:
         """
         Advances a run by one tool call.
-        :param step: the previously-surfaced `Step` to approve and continue from — its
+        :param call: the previously-surfaced `AgentCall` to approve and continue from — its
             tool is executed here — or `None` to begin a new run
         :param input_args: the same inputs the run was/would be started with; must match
             across every call for a given run, same as `forward()`'s own arguments would
-        :return: the next proposed `Step` (queued from the same turn, or from the
+        :return: the next proposed `AgentCall` (queued from the same turn, or from the
             model's next turn), or the final `Prediction` once a `submit` succeeds or
             the turn budget runs out
         """
         max_iters = input_args.pop("max_iters", self.max_iters)
-        trajectory = dict(step.trajectory) if step is not None else {}
+        trajectory = dict(call.trajectory) if call is not None else {}
 
-        if step is not None:
-            # A caller may have already supplied this step's observation (see
-            # Step.with_observation) — e.g. a human's answer to a clarifying
+        if call is not None:
+            # A caller may have already supplied this call's observation (see
+            # AgentCall.with_observation) — e.g. a human's answer to a clarifying
             # question no tool could produce on its own. Only call the tool
             # for real if nothing's there yet.
-            observation_key = f"observation_{step.idx}"
+            observation_key = f"observation_{call.idx}"
             if observation_key not in trajectory:
-                value, failed = self._execute(step)
-                if step.tool_name == SUBMIT and not failed and isinstance(value, dict):
+                value, failed = self._execute(call)
+                if call.tool_name == SUBMIT and not failed and isinstance(value, dict):
                     trajectory[observation_key] = SUBMITTED
                     return self._final(trajectory, value)
                 trajectory[observation_key] = value
                 if failed:
-                    trajectory[f"error_{step.idx}"] = True
-            queued = step.idx + 1
+                    trajectory[f"error_{call.idx}"] = True
+            queued = call.idx + 1
             if f"tool_name_{queued}" in trajectory:
-                return self._step(trajectory, queued)
+                return _call_at(trajectory, queued)
 
         turn = _next_turn(trajectory)
         history = self._history(trajectory, input_args, max_iters)
@@ -151,18 +154,18 @@ class ResumableReAct(dspy.ReAct):
 
         first = _call_count(trajectory)
         self._record(trajectory, turn, _text(pred.next_thought), tool_calls)
-        return self._step(trajectory, first)
+        return _call_at(trajectory, first)
 
-    def _execute(self, step: Step) -> tuple[Any, bool]:
-        """Run the step's tool, returning its value and whether it failed."""
-        tool = self.tools.get(step.tool_name)
+    def _execute(self, call: AgentCall) -> tuple[Any, bool]:
+        """Run the call's tool, returning its value and whether it failed."""
+        tool = self.tools.get(call.tool_name)
         if tool is None:
-            return f"Unknown tool: {step.tool_name}", True
+            return f"Unknown tool: {call.tool_name}", True
         try:
-            return tool(**step.tool_args), False
+            return tool(**call.tool_args), False
         except Exception as exc:  # noqa: BLE001 - mirrors dspy.ReAct's own handling
             detail = format_error_for_lm(exc, traceback_frames=5)
-            return f"Execution error in {step.tool_name}: {detail}", True
+            return f"Execution error in {call.tool_name}: {detail}", True
 
     def _inputs(self, input_args: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -261,15 +264,6 @@ class ResumableReAct(dspy.ReAct):
             **outputs, trajectory=trajectory, reasoning=_numbered(thoughts)
         )
 
-    def _step(self, trajectory: dict[str, Any], idx: int) -> Step:
-        return Step(
-            trajectory=trajectory,
-            idx=idx,
-            thought=trajectory.get(f"thought_{idx}") or "",
-            tool_name=trajectory[f"tool_name_{idx}"],
-            tool_args=trajectory.get(f"tool_args_{idx}") or {},
-        )
-
 
 def reasoning_from_history(history: dspy.History | None) -> str:
     """
@@ -314,3 +308,97 @@ def _turns(trajectory: dict[str, Any]) -> list[tuple[int, list[int]]]:
 def _next_turn(trajectory: dict[str, Any]) -> int:
     count = _call_count(trajectory)
     return _turn_of(trajectory, count - 1) + 1 if count else 0
+
+
+def turn_of(trajectory: dict[str, Any], idx: int) -> int:
+    """The model turn call `idx` came from."""
+    return _turn_of(trajectory, idx)
+
+
+def resume_point(trajectory: dict[str, Any]) -> AgentCall | None:
+    """
+    The call to carry a saved run on from: the first call not yet run, else the last
+    call, which `ResumableReAct.resume` takes as the cue for the model's next turn. A
+    run saved after its `submit` ran gives back the submit with its observation
+    dropped, so resuming runs it again (no model call) and returns the outputs. None
+    for a run with no calls yet.
+    """
+    count = _call_count(trajectory)
+    if not count:
+        return None
+    for idx in range(count):
+        if f"observation_{idx}" not in trajectory:
+            return _call_at(trajectory, idx)
+    last = count - 1
+    if trajectory.get(f"tool_name_{last}") == SUBMIT:
+        trajectory = {
+            key: value
+            for key, value in trajectory.items()
+            if key not in (f"observation_{last}", f"error_{last}")
+        }
+    return _call_at(trajectory, last)
+
+
+def _call_at(trajectory: dict[str, Any], idx: int) -> AgentCall:
+    return AgentCall(
+        trajectory=trajectory,
+        idx=idx,
+        thought=trajectory.get(f"thought_{idx}") or "",
+        tool_name=trajectory[f"tool_name_{idx}"],
+        tool_args=trajectory.get(f"tool_args_{idx}") or {},
+    )
+
+
+NOT_RUN = object()
+
+# How one call reads to a person: (tool, args, observation or NOT_RUN) to a summary
+# of the call and a summary of what came back.
+Describe = Callable[[str, dict[str, Any], Any], tuple[str, str]]
+
+OUTCOME_LENGTH = 120
+
+
+def shorten(value: Any, length: int = OUTCOME_LENGTH) -> str:
+    """A value on one line, cut to `length` characters."""
+    text = " ".join(str(value).split())
+    return text if len(text) <= length else text[: length - 1].rstrip() + "…"
+
+
+def describe_call(tool: str, args: dict[str, Any], observation: Any) -> tuple[str, str]:
+    """Any call, read plainly: the tool with its arguments, and what came back."""
+    shown = ", ".join(f"{name}={shorten(value, 60)}" for name, value in args.items())
+    if tool == SUBMIT:
+        return "Submitted its answer", ""
+    return f"{tool}({shown})", shorten(observation)
+
+
+def trace_of(
+    trajectory: dict[str, Any], describe: Describe = describe_call
+) -> list[TraceTurn]:
+    """A run's turns as a person reads them, a call without an observation running."""
+    turns = []
+    for turn, idxs in _turns(trajectory):
+        calls = []
+        for idx in idxs:
+            tool = trajectory[f"tool_name_{idx}"]
+            args = trajectory.get(f"tool_args_{idx}") or {}
+            observation = trajectory.get(f"observation_{idx}", NOT_RUN)
+            failed = bool(trajectory.get(f"error_{idx}"))
+            try:
+                summary, outcome = describe(tool, args, observation)
+            except Exception:  # noqa: BLE001 - a describer's slip mustn't hide the run
+                summary, outcome = describe_call(tool, args, observation)
+            if failed:
+                outcome = shorten(observation)
+            calls.append(
+                TraceCall(
+                    index=idx,
+                    tool=tool,
+                    summary=summary,
+                    outcome=None if observation is NOT_RUN else outcome,
+                    failed=failed,
+                )
+            )
+        thought = _text(trajectory.get(f"thought_{idxs[0]}")).strip()
+        turns.append(TraceTurn(turn=turn, thought=thought, calls=calls))
+    return turns

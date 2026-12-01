@@ -1,3 +1,5 @@
+import { communityName } from "../communities.js";
+
 /**
  * What was searched, stated wherever an output is shown.
  */
@@ -7,7 +9,7 @@ export function Scope({ community }) {
       Searched{" "}
       {community.toLowerCase() === "all"
         ? "every community"
-        : `the ${community.toUpperCase()} community`}{" "}
+        : `the ${communityName(community)} community`}{" "}
       in the evidence repository across titles and abstracts.
     </div>
   );

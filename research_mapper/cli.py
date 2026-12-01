@@ -28,6 +28,7 @@ _COMMUNITY_LABELS = {
     RepoCommunity.DESTINY: "Climate and Health (DESTINY)",
     RepoCommunity.HPV: "HPV Vaccine Delivery",
     RepoCommunity.ESEA: "Education (ESEA)",
+    RepoCommunity.METIUS_GPD: "METIUS: GPD",
     RepoCommunity.ALL: "All communities (search by query only)",
 }
 

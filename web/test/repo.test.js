@@ -26,6 +26,13 @@ describe('referenceUrl', () => {
     )
   })
 
+  it('uses the repository’s own path where it differs from the stored value', async () => {
+    const { referenceUrl } = await load('production')
+    expect(referenceUrl('metius_gpd', 'abc')).toBe(
+      'https://data.evidence-repository.org/gpd/references/abc',
+    )
+  })
+
   it('segments staging', async () => {
     const { referenceUrl } = await load('staging')
     expect(referenceUrl('esea', 'abc')).toBe(

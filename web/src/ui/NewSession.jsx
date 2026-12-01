@@ -1,7 +1,6 @@
 import { useState } from "preact/hooks";
+import { COMMUNITIES, communityName } from "../communities.js";
 import { hasTaxonomy } from "../plan.js";
-
-const COMMUNITIES = ["destiny", "hpv", "esea", "all"];
 
 const MODES = [
   { value: "both", label: "by query and concept", concept: true },
@@ -57,9 +56,7 @@ export function NewSession({ onCreate, onCancel, busy }) {
           >
             {COMMUNITIES.map((option) => (
               <option key={option} value={option}>
-                {option === "all"
-                  ? "ALL (every community)"
-                  : option.toUpperCase()}
+                {communityName(option)}
               </option>
             ))}
           </select>

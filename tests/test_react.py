@@ -287,7 +287,11 @@ def test_a_failed_tool_is_recorded_as_an_error():
     result = agent(query="q")
 
     assert result.trajectory["error_0"] is True
-    assert "Execution error in broken" in result.trajectory["observation_0"]
+    observation = result.trajectory["observation_0"]
+    assert "Execution error in broken" in observation
+    # The error, named, without a traceback for the model to wade through.
+    assert "Traceback" not in observation
+    assert "Error: " in observation
     (event,) = history_of(agent.react).messages
     assert event["tool_calls"].tool_call_results.tool_call_results[0].is_error
 

@@ -4,7 +4,11 @@ from typing import Annotated, Any
 from research_mapper.config import get_destiny_client
 from research_mapper.destiny import evidence_from_destiny_reference
 from research_mapper.models.common import EvidencePage, RetrievalPageResult
-from research_mapper.models.sparse_search import MAX_RETRIEVABLE, LuceneQuery
+from research_mapper.models.sparse_search import (
+    MAX_RETRIEVABLE,
+    LuceneQuery,
+    check_query,
+)
 from research_mapper.taxonomy import RepoCommunity
 from research_mapper.tools.reference_ids import community_filter
 
@@ -129,8 +133,10 @@ class QueryRunner:
         """Run a search query against the DESTINY evidence repository. Returns one
         page of results (title/abstract/year/venue), how many references the query
         matches in all, and how many of those can be retrieved (at most 10,000).
-        Use it to judge a query before suggesting it."""
+        Use it to judge a query before suggesting it. Fields: title, abstract,
+        authors, publication_year; operators in capitals; terms without one are ORed."""
         lucene = LuceneQuery(query=query)
+        check_query(lucene.query)
         result = search_references(query=lucene, community=self.community, page=page)
         self.totals[lucene.query] = result.total_count
         return RetrievalPageResult.from_page(result, number=page)

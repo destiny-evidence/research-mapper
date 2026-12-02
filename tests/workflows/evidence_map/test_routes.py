@@ -542,6 +542,18 @@ def test_a_query_that_isnt_lucene_is_refused_before_destiny_sees_it(
     assert calls == []
 
 
+def test_a_search_that_wouldnt_search_what_it_says_is_refused_with_the_fix(
+    client, session, monkeypatch
+):
+    calls = a_search(monkeypatch)
+
+    reply = client.get(f"/sessions/{session.id}/search/", params={"q": "author:Smith"})
+
+    assert reply.status_code == 422
+    assert "authors, plural" in reply.json()["detail"]
+    assert calls == []
+
+
 @pytest.mark.parametrize(("status", "expected"), [(400, 422), (503, 502)])
 def test_a_search_destiny_refuses_or_fails(
     client, session, monkeypatch, status, expected

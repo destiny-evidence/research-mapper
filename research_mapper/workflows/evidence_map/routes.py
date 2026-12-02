@@ -15,7 +15,11 @@ from research_mapper.engine.models import Artifact, CurrentArtifact, Operation
 from research_mapper.models.common import Evidence
 from research_mapper.models.mapping import MappingDimensionWithSubTopics
 from research_mapper.models.react import TraceTurn
-from research_mapper.models.sparse_search import MAX_RETRIEVABLE, LuceneQuery
+from research_mapper.models.sparse_search import (
+    MAX_RETRIEVABLE,
+    LuceneQuery,
+    check_query,
+)
 from research_mapper.modules.react import Describe, describe_call, trace_of
 from research_mapper.modules.sparse_search import describe_query_call
 from research_mapper.modules.taxonomy_search import describe_concept_call
@@ -294,6 +298,10 @@ def run_query(research_session: SessionOr404, q: str) -> QueryRun:
         query = LuceneQuery(query=q)
     except ValidationError as error:
         raise HTTPException(422, error.errors()[0]["msg"]) from error
+    try:
+        check_query(query.query)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
     try:
         page = search_references(
             query=query, community=RepoCommunity(research_session.community)

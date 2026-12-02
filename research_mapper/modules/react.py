@@ -1,4 +1,5 @@
 import logging
+import re
 from collections.abc import Callable
 from itertools import groupby
 from typing import Any
@@ -164,7 +165,10 @@ class ResumableReAct(dspy.ReAct):
         try:
             return tool(**call.tool_args), False
         except Exception as exc:  # noqa: BLE001 - mirrors dspy.ReAct's own handling
-            detail = format_error_for_lm(exc, traceback_frames=5)
+            # The error itself, without dspy.ReAct's traceback: a tool's message says
+            # what to change, and its stack frames are noise to the model (and name
+            # this app's files).
+            detail = f"{type(exc).__name__}: {format_error_for_lm(exc)}"
             return f"Execution error in {call.tool_name}: {detail}", True
 
     def _inputs(self, input_args: dict[str, Any]) -> dict[str, Any]:
@@ -356,6 +360,22 @@ NOT_RUN = object()
 Describe = Callable[[str, dict[str, Any], Any], tuple[str, str]]
 
 OUTCOME_LENGTH = 120
+# An error says how to fix the call, so it's given room to.
+ERROR_LENGTH = 400
+
+# "Execution error in run_query: ValueError: the message", or, in runs saved before
+# tracebacks were left out, "... Traceback ... ValueError: the message".
+_EXCEPTION_LINE = re.compile(r"\b[A-Z]\w*(?:Error|Exception)\w*: ")
+
+
+def error_message(observation: Any) -> str:
+    """
+    What a failed call's error says: the message after its last exception name, so
+    without any traceback, or the observation itself if it names no exception.
+    """
+    text = str(observation)
+    lines = [match.end() for match in _EXCEPTION_LINE.finditer(text)]
+    return text[lines[-1] :].strip() if lines else text.strip()
 
 
 def shorten(value: Any, length: int = OUTCOME_LENGTH) -> str:
@@ -389,7 +409,7 @@ def trace_of(
             except Exception:  # noqa: BLE001 - a describer's slip mustn't hide the run
                 summary, outcome = describe_call(tool, args, observation)
             if failed:
-                outcome = shorten(observation)
+                outcome = shorten(error_message(observation), ERROR_LENGTH)
             calls.append(
                 TraceCall(
                     index=idx,

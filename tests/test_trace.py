@@ -3,6 +3,7 @@
 from research_mapper.models.common import EvidencePage, RetrievalPageResult
 from research_mapper.modules.react import (
     NOT_RUN,
+    error_message,
     describe_call,
     resume_point,
     shorten,
@@ -126,3 +127,27 @@ def test_concept_calls_name_what_came_back():
 def test_resume_point_is_the_first_call_not_yet_run():
     assert resume_point({}) is None
     assert resume_point(TRAJECTORY).idx == 2
+
+
+def test_a_failed_call_shows_its_errors_message_not_the_traceback():
+    observation = (
+        "Execution error in run_query: \nTraceback (most recent call last):\n"
+        '  File "/app/research_mapper/modules/react.py", line 165, in _execute\n'
+        "    return tool(**call.tool_args), False\n"
+        "ValueError: data center*: terms with no operator between them are combined"
+        " with OR."
+    )
+    trajectory = {
+        "tool_name_0": "run_query",
+        "tool_args_0": {"query": "data center*"},
+        "observation_0": observation,
+        "error_0": True,
+    }
+
+    (call,) = trace_of(trajectory, describe_query_call)[0].calls
+
+    assert call.failed is True
+    assert call.outcome == (
+        "data center*: terms with no operator between them are combined with OR."
+    )
+    assert error_message("no traceback here") == "no traceback here"

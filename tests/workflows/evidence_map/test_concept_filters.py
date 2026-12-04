@@ -237,7 +237,7 @@ def test_a_run_paused_before_turns_were_saved_resumes_from_its_loop(
     ctx.write_artifact(
         artifacts.CONCEPT_FILTER_LOOP,
         artifacts.LoopState(
-            call=paused.model_dump(mode="json", exclude={"trajectory"}),
+            step=paused.model_dump(mode="json", exclude={"trajectory"}),
             trajectory=paused.trajectory,
         ),
     )

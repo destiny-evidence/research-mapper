@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  answerLabels,
   buildGrid,
   byType,
   diffChoice,
@@ -48,6 +49,25 @@ describe('summarise', () => {
   it('still reads query drafting from before it asked for amounts', () => {
     const old = { suggested: 5, selected: 2, version: 1 }
     expect(summarise(operation('enhance_sparse_query', { result: old }))).toBe('selected 2 of 5')
+  })
+
+  it('counts the criteria kept, which can be more than were suggested', () => {
+    const result = { suggested: 5, selected: 6, version: 1 }
+    expect(summarise(operation('generate_screening_criteria', { result }))).toBe('6 criteria')
+  })
+
+  it('says when screening was skipped', () => {
+    const none = { suggested: 5, selected: 0 }
+    expect(summarise(operation('generate_screening_criteria', { result: none }))).toBe('no criteria')
+    const result = { screened: 2114, included: 2114, failed: 0, skipped: true }
+    expect(summarise(operation('screen_evidence', { result }))).toBe(
+      '2,114 included without screening',
+    )
+  })
+
+  it('names an edited criterion by its text', () => {
+    const value = { criterion_type: 'inclusion', description: 'trials only' }
+    expect(answerLabels({ options: [], answer: [value] })).toEqual(['trials only'])
   })
 
   it('says a step failed and leaves the detail to the panel', () => {

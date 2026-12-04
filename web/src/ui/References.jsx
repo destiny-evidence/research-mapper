@@ -115,9 +115,13 @@ export function Why({ reference, filterGroups, shows = null, reason = null }) {
     <div class="ref-why">
       {has("screening") ? (
         <Reasoning
-          label={`Model reasoning: ${
-            reference.screening?.include ? "inclusion" : "exclusion"
-          }${by(reference.screening)}`}
+          label={
+            reference.screening?.by === "user"
+              ? "Not screened"
+              : `Model reasoning: ${
+                  reference.screening?.include ? "inclusion" : "exclusion"
+                }${by(reference.screening)}`
+          }
           text={reference.screening?.reasoning}
         />
       ) : null}

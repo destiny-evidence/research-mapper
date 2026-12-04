@@ -395,6 +395,13 @@ describe('References', () => {
       expect(html).toContain('Model reasoning: mapping · gpt-chat (chat model)')
     })
 
+    it('claims no model reasoning where screening was skipped', () => {
+      const skipped = { ...reference, screening: { include: true, by: 'user', reasoning: 'no criteria' } }
+      const html = render(<Why reference={skipped} shows={['screening']} />)
+      expect(html).toContain('Not screened')
+      expect(html).not.toContain('Model reasoning')
+    })
+
     it('names no model on a record that never stored one', () => {
       const html = render(<Why reference={reference} shows={['screening']} />)
       expect(html).toContain('Model reasoning: inclusion<')
@@ -470,6 +477,7 @@ describe('Fork', () => {
       />,
     )
     expect(html.match(/Answer differently in a new session/g)).toHaveLength(2)
+    expect(html).toContain('>none<')
   })
 
   it('says what it will do before it does it', () => {

@@ -317,6 +317,11 @@ input, textarea, select {
 .edit-row { display: flex; align-items: flex-start; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--hair); }
 .edit-name { font-size: 12.5px; color: var(--ink); }
 .edit-why { margin-top: 3px; font-size: 11.5px; line-height: 1.5; color: var(--muted); max-width: 560px; }
+.edit-fields { flex-grow: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.edit-fields .field { font-size: 12.5px; line-height: 1.5; }
+.edit-title { width: 220px; max-width: 100%; color: var(--ink); }
+.edit-text { flex: 1 1 280px; min-width: 0; resize: vertical; field-sizing: content; font-family: inherit; }
+.edit-new { border-bottom: 0; }
 .edit-drop { background: none; border: 0; padding: 3px 0 0; display: flex; flex-shrink: 0; }
 .option-label { font-size: 13px; color: var(--ink); }
 

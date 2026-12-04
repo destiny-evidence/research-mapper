@@ -11,6 +11,7 @@ from research_mapper.config import reroll
 from research_mapper.engine.registry import Step
 from research_mapper.engine.views import AskSpec
 from research_mapper.models.common import UserQuery
+from research_mapper.models.screening import ScreeningCriterionType
 from research_mapper.workflows.evidence_map import artifacts
 from research_mapper.workflows.evidence_map.context import EvidenceMapContext
 from research_mapper.workflows.evidence_map.enums import SessionReferenceStage
@@ -48,7 +49,7 @@ class GenerateScreeningCriteria(
     def run(
         self, ctx: EvidenceMapContext, params: GenerateScreeningCriteriaParams
     ) -> dict:
-        """Suggest screening criteria, then keep the ones the user picks."""
+        """Suggest screening criteria, then keep the user's edited set."""
 
         def generate(seed: int) -> artifacts.ScreeningCriteria:
             with reroll(seed):
@@ -63,11 +64,12 @@ class GenerateScreeningCriteria(
             artifacts.SUGGESTED_SCREENING_CRITERIA, generate, params.regenerate
         )
 
+        gathered = ctx.count_references(SessionReferenceStage.GATHERED)
         chosen = ctx.ask(
             "select_criteria",
             AskSpec(
-                type="select_many",
-                prompt="Which of these criteria should we apply?",
+                type="edit_list",
+                prompt="Edit the criteria to screen against.",
                 options=[
                     {
                         "id": str(i),
@@ -76,7 +78,16 @@ class GenerateScreeningCriteria(
                     }
                     for i, criterion in enumerate(suggested.criteria)
                 ],
-                constraints={"min": 1},
+                constraints={
+                    "min": 0,
+                    # What saving an empty list does: screening is skipped, and every
+                    # reference goes on to mapping, so the user sees how many.
+                    "empty": f"Include all {gathered:,} references without screening",
+                    "allow_new": True,
+                    "unique": "description",
+                    # Fields the editor offers as a choice rather than as text.
+                    "choices": {"criterion_type": list(ScreeningCriterionType)},
+                },
             ),
         )
 
@@ -115,7 +126,7 @@ class ScreenEvidence(Step[ScreenEvidenceParams, EvidenceMapContext]):
     Params: ClassVar[builtins.type[BaseModel]] = ScreenEvidenceParams
 
     def run(self, ctx: EvidenceMapContext, params: ScreenEvidenceParams) -> dict:
-        """Screen evidence against the selected screening criteria."""
+        """Screen the evidence, or include all of it if there are no criteria."""
         screening_criteria = ctx.require_artifact(artifacts.SCREENING_CRITERIA).criteria
         criteria_version = ctx.get_artifact_version(artifacts.SCREENING_CRITERIA)
         already_included_references = ctx.count_references(
@@ -130,6 +141,17 @@ class ScreenEvidence(Step[ScreenEvidenceParams, EvidenceMapContext]):
         if not total_references:
             msg = "no evidence was retrieved, so there is nothing to screen"
             raise NothingToScreen(msg)
+
+        if not screening_criteria:
+            # Nothing to judge against: no lookups, no model calls.
+            ctx.include_unscreened(criteria_version or 1)
+            return {
+                "screened": total_references,
+                "included": total_references
+                - ctx.count_references(SessionReferenceStage.EXCLUDED),
+                "failed": 0,
+                "skipped": True,
+            }
 
         tracker = ProgressTracker(
             ctx, total=total_references, note=SCREENING, done=already_screened

@@ -195,6 +195,27 @@ class EvidenceMapContext(StepContext):
         with self._sf() as db:
             return db.execute(statement).scalar_one()
 
+    def include_unscreened(self, criteria_version: int) -> None:
+        """Include every reference not yet screened, as the user's choice not to."""
+        with self._sf() as db:
+            db.execute(
+                update(SessionReference)
+                .where(SessionReference.research_session_id == self.research_session_id)
+                .where(SessionReference.stage == SessionReferenceStage.GATHERED)
+                .values(
+                    stage=SessionReferenceStage.INCLUDED,
+                    screening={
+                        "include": True,
+                        "reasoning": "No screening criteria were set, so every "
+                        "reference was included.",
+                        "criteria_version": criteria_version,
+                        "by": "user",
+                        "at": datetime.now(UTC).isoformat(),
+                    },
+                )
+            )
+            db.commit()
+
     def set_screening(self, rows: list[ScreeningRow]) -> None:
         """Record screening verdicts and move each reference in or out."""
         with self._sf() as db:

@@ -230,6 +230,35 @@ def test_a_session_with_nothing_gathered_fails_rather_than_screening_nothing(
         run(ctx)
 
 
+def test_without_criteria_everything_is_included_and_nothing_is_called(
+    db, ctx, session, monkeypatch
+):
+    def never(*args, **kwargs):
+        raise AssertionError("screening was skipped, so this shouldn't be called")
+
+    monkeypatch.setattr(screening, "get_evidence", never)
+    monkeypatch.setattr(screening.EvidenceScreener, "__call__", never)
+    ctx.write_artifact(
+        artifacts.SCREENING_CRITERIA, artifacts.ScreeningCriteria(criteria=[])
+    )
+    make_reference(db, session, IDS[0], stage=SessionReferenceStage.GATHERED)
+    make_reference(db, session, IDS[1], stage=SessionReferenceStage.GATHERED)
+    make_reference(db, session, IDS[2], stage=SessionReferenceStage.EXCLUDED)
+
+    result = run(ctx)
+
+    assert result == {"screened": 3, "included": 2, "failed": 0, "skipped": True}
+    assert stages(db, session) == {
+        IDS[0]: SessionReferenceStage.INCLUDED,
+        IDS[1]: SessionReferenceStage.INCLUDED,
+        IDS[2]: SessionReferenceStage.EXCLUDED,
+    }
+    (batch,) = ctx.reference_batches(SessionReferenceStage.INCLUDED)
+    for row in batch:
+        assert row.screening["include"] is True
+        assert row.screening["by"] == "user", "no model decided this"
+
+
 def test_screening_needs_its_criteria_first(db, session, session_factory, monkeypatch):
     bare = EvidenceMapContext(
         make_operation(db, session, make_user(db, "other"), type="screen_evidence").id,

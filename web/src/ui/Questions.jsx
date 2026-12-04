@@ -34,6 +34,7 @@ export function Questions({
             <div>
               <div class="question-q">{decision.prompt}</div>
               <div class="question-a">
+                {chosen.length ? null : <span class="chose">none</span>}
                 {chosen.slice(0, SHOWN).map((label) => (
                   <span class="chose" key={label}>
                     {label}

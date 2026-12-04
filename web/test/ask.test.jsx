@@ -89,6 +89,18 @@ describe('EditList', () => {
     expect(html).not.toMatch(/<button class="btn" disabled/)
   })
 
+  it('offers to skip in one click, only where an empty list means something', () => {
+    const some = criteria(['inclusion', 'peer reviewed'])
+    const skip = 'Include all 12 references without screening'
+    const without = render(<EditList decision={some} onAnswer={noop} saving={false} />)
+    expect(without).not.toContain(skip)
+
+    some.constraints = { ...some.constraints, min: 0, empty: skip }
+    const html = render(<EditList decision={some} onAnswer={noop} saving={false} />)
+    expect(html).toContain('Accept all 1')
+    expect(html).toContain(skip)
+  })
+
   it('will not save a criterion left blank', () => {
     const html = render(
       <EditList decision={criteria(['inclusion', ''])} onAnswer={noop} saving={false} />,

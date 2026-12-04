@@ -266,6 +266,17 @@ export function EditList({ decision, onAnswer, saving }) {
               ? `Accept all ${items.length}`
               : `Save ${items.length}`}
         </button>
+        {/* The same answer as removing every item, in one click. */}
+        {items.length && decision.constraints?.empty ? (
+          <button
+            type="button"
+            class="btn plain"
+            disabled={saving}
+            onClick={() => onAnswer([])}
+          >
+            {decision.constraints.empty}
+          </button>
+        ) : null}
         <span class="hint">
           {items.length < min
             ? `at least ${min}`

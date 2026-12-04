@@ -43,7 +43,7 @@ const RESULT = {
           r.skipped ? `${r.skipped} skipped` : null,
         ]),
   generate_screening_criteria: (r) =>
-    `selected ${r.selected} of ${r.suggested}`,
+    r.selected ? plural(r.selected, "criterion", "criteria") : "no criteria",
   retrieve_sparse_evidence: (r) =>
     join([
       plural(r.references, "reference"),
@@ -59,11 +59,13 @@ const RESULT = {
         : null,
     ]),
   screen_evidence: (r) =>
-    join([
-      `${r.included} included`,
-      `${r.screened - r.included - (r.failed ?? 0)} excluded`,
-      r.failed ? `${r.failed} failed` : null,
-    ]),
+    r.skipped
+      ? `${count.format(r.included)} included without screening`
+      : join([
+          `${r.included} included`,
+          `${r.screened - r.included - (r.failed ?? 0)} excluded`,
+          r.failed ? `${r.failed} failed` : null,
+        ]),
   generate_map_dimensions: (r) => plural(r.dimensions, "dimension"),
   generate_map_subtopics: (r) =>
     join([plural(r.dimensions, "dimension"), plural(r.subtopics, "subtopic")]),
@@ -198,6 +200,7 @@ export function answerLabels(decision) {
       value?.name ??
       value?.option ??
       value?.query ??
+      value?.description ??
       JSON.stringify(value),
   );
 }

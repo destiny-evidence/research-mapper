@@ -1,16 +1,20 @@
 """The query and criteria steps, from the model's output to their artifacts."""
 
+import uuid
+
 import dspy
 import pytest
 
-from factories import make_operation, make_session, make_user
-from research_mapper.engine.context import NeedsInput, StepContext
+from factories import make_operation, make_reference, make_session, make_user
+from research_mapper.engine.context import NeedsInput
 from research_mapper.engine.enums import DecisionType
 from research_mapper.engine.models import Decision, ResearchSession, User
 from research_mapper.models.screening import ScreeningCriterion
 from research_mapper.models.sparse_search import SearchQuery
 from research_mapper.taxonomy import RepoCommunity
 from research_mapper.workflows.evidence_map import artifacts
+from research_mapper.workflows.evidence_map.context import EvidenceMapContext
+from research_mapper.workflows.evidence_map.enums import SessionReferenceStage
 from research_mapper.workflows.evidence_map.steps import screening, sparse_query
 
 A = {"query": "hpv AND uptake", "total": 1000, "amount": 200, "rationale": "core"}
@@ -28,13 +32,13 @@ def operation(db):
 
 @pytest.fixture
 def ctx(operation, session_factory):
-    return StepContext(operation.id, session_factory)
+    return EvidenceMapContext(operation.id, session_factory)
 
 
 @pytest.fixture
 def restart(operation, session_factory):
     """A fresh context on the same operation, as the worker builds on a resume."""
-    return lambda: StepContext(operation.id, session_factory)
+    return lambda: EvidenceMapContext(operation.id, session_factory)
 
 
 def answer(db, operation, key, value):
@@ -185,7 +189,7 @@ def test_regenerate_ignores_the_stored_suggestions(
     )
     with pytest.raises(NeedsInput):
         sparse_query.EnhanceSparseQuery().run(
-            StepContext(again.id, session_factory),
+            EvidenceMapContext(again.id, session_factory),
             sparse_query.SparseQueryParams(regenerate=True),
         )
 
@@ -194,7 +198,7 @@ def test_regenerate_ignores_the_stored_suggestions(
     assert [query.query for query in stored.queries] == [B["query"]]
 
 
-def test_screening_criteria_are_suggested_then_narrowed(
+def test_screening_criteria_are_suggested_then_edited(
     db, ctx, operation, restart, monkeypatch
 ):
     suggest_criteria(monkeypatch, INCLUDE, EXCLUDE)
@@ -206,13 +210,47 @@ def test_screening_criteria_are_suggested_then_narrowed(
     spec = ctx.pending_decisions["select_criteria"]
     assert [option["value"] for option in spec.options] == [INCLUDE, EXCLUDE]
     assert spec.options[0]["label"] == "Inclusion - peer reviewed"
+    assert spec.type == "edit_list"
+    assert spec.constraints["allow_new"] is True, "criteria can be edited and added"
+    assert spec.constraints["choices"] == {"criterion_type": ["inclusion", "exclusion"]}
 
-    answer(db, operation, "select_criteria", [EXCLUDE])
+    edited = {**EXCLUDE, "description": "not about people"}
+    added = {"criterion_type": "inclusion", "description": "published since 2015"}
+    answer(db, operation, "select_criteria", [edited, added])
     result = screening.GenerateScreeningCriteria().run(
         restart(), screening.GenerateScreeningCriteriaParams()
     )
 
-    assert result == {"suggested": 2, "selected": 1, "version": 1}
+    assert result == {"suggested": 2, "selected": 2, "version": 1}
     chosen = restart().get_artifact(artifacts.SCREENING_CRITERIA)
     assert chosen is not None
-    assert [c.model_dump(mode="json") for c in chosen.criteria] == [EXCLUDE]
+    assert [c.model_dump(mode="json") for c in chosen.criteria] == [
+        edited,
+        added,
+    ]
+
+
+def test_every_criterion_can_be_removed_to_skip_screening(
+    db, ctx, operation, restart, monkeypatch
+):
+    suggest_criteria(monkeypatch, INCLUDE)
+    session = db.get(ResearchSession, operation.research_session_id)
+    make_reference(db, session, uuid.uuid4(), stage=SessionReferenceStage.GATHERED)
+    make_reference(db, session, uuid.uuid4(), stage=SessionReferenceStage.GATHERED)
+    with pytest.raises(NeedsInput):
+        screening.GenerateScreeningCriteria().run(
+            ctx, screening.GenerateScreeningCriteriaParams()
+        )
+    spec = ctx.pending_decisions["select_criteria"]
+    assert spec.constraints["min"] == 0
+    assert spec.constraints["empty"] == "Include all 2 references without screening"
+
+    answer(db, operation, "select_criteria", [])
+    result = screening.GenerateScreeningCriteria().run(
+        restart(), screening.GenerateScreeningCriteriaParams()
+    )
+
+    assert result == {"suggested": 1, "selected": 0, "version": 1}
+    kept = restart().get_artifact(artifacts.SCREENING_CRITERIA)
+    assert kept is not None
+    assert kept.criteria == []

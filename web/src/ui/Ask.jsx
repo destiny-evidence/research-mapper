@@ -125,24 +125,90 @@ const constraintHint = (min, max) => {
   return min > 1 ? `pick at least ${min}` : "pick one or more";
 };
 
+const trimmed = (item) =>
+  Object.fromEntries(
+    Object.entries(item).map(([key, value]) => [
+      key,
+      typeof value === "string" ? value.trim() : value,
+    ]),
+  );
+
+// Roughly the lines a text takes, for browsers that can't size a box to its text.
+const rowsFor = (text) => Math.max(1, Math.ceil((text?.length ?? 0) / 60));
+
+/** What a person can change about one item: its choices, then its text. */
+function ItemFields({ item, choices, placeholders = {}, onChange }) {
+  const set = (key) => (event) =>
+    onChange({ ...item, [key]: event.currentTarget.value });
+  return (
+    <div class="edit-fields">
+      {Object.entries(choices).map(([key, values]) => (
+        <select
+          key={key}
+          class="field"
+          aria-label={key.replace(/_/g, " ")}
+          value={item[key]}
+          onInput={set(key)}
+        >
+          {values.map((value) => (
+            <option key={value} value={value} selected={value === item[key]}>
+              {value}
+            </option>
+          ))}
+        </select>
+      ))}
+      {"name" in item ? (
+        <input
+          class="field edit-title"
+          aria-label="name"
+          placeholder={placeholders.name}
+          value={item.name}
+          onInput={set("name")}
+        />
+      ) : null}
+      {"description" in item ? (
+        <textarea
+          class="field edit-text"
+          aria-label="description"
+          placeholder={placeholders.description}
+          rows={rowsFor(item.description)}
+          value={item.description}
+          onInput={set("description")}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 export function EditList({ decision, onAnswer, saving }) {
   const suggested = decision.options.map((option) => option.value);
   const [items, setItems] = useState(suggested);
-  const [draft, setDraft] = useState({ name: "", description: "" });
   const allowNew = Boolean(decision.constraints?.allow_new);
   const min = decision.constraints?.min ?? 0;
   const unique = decision.constraints?.unique;
-  const clashes = unique ? repeated(items, unique) : [];
+  const choices = decision.constraints?.choices ?? {};
 
-  // New entries take their shape from what is already there, so this keeps
+  // New entries take their shape from what was suggested, so this keeps
   // working if the item model gains a field.
-  const template = Object.fromEntries(
-    Object.keys(items[0] ?? { name: "" }).map((key) => [key, ""]),
+  const blank = Object.fromEntries(
+    Object.keys(suggested[0] ?? { name: "" }).map((key) => [
+      key,
+      choices[key]?.[0] ?? "",
+    ]),
   );
+  const [draft, setDraft] = useState(blank);
+  // The field an item can't do without.
+  const main = "name" in blank ? "name" : "description";
+
+  const untouched = same(items, suggested);
+  const answer = untouched ? items : items.map(trimmed);
+  const clashes = unique ? repeated(answer, unique) : [];
+  const unfinished = answer.some((item) => !item[main]);
+
   const add = () => {
-    if (!draft.name.trim()) return;
-    setItems([...items, { ...template, ...draft, name: draft.name.trim() }]);
-    setDraft({ name: "", description: "" });
+    if (!draft[main]?.trim()) return;
+    setItems([...items, trimmed(draft)]);
+    setDraft(blank);
   };
 
   return (
@@ -150,16 +216,17 @@ export function EditList({ decision, onAnswer, saving }) {
       <div class="edit-list">
         {items.map((item, i) => (
           <div class="edit-row" key={i}>
-            <div class="grow">
-              <div class="edit-name">{item.name ?? JSON.stringify(item)}</div>
-              {item.description ? (
-                <div class="edit-why">{item.description}</div>
-              ) : null}
-            </div>
+            <ItemFields
+              item={item}
+              choices={choices}
+              onChange={(next) =>
+                setItems(items.map((old, index) => (index === i ? next : old)))
+              }
+            />
             <button
               type="button"
               class="edit-drop"
-              aria-label={`remove ${item.name}`}
+              aria-label={`remove ${item[main]}`}
               onClick={() => setItems(items.filter((_, index) => index !== i))}
             >
               <Remove />
@@ -168,25 +235,17 @@ export function EditList({ decision, onAnswer, saving }) {
         ))}
       </div>
       {allowNew ? (
-        <div class="actions" style="margin-top: 10px;">
-          <input
-            value={draft.name}
-            placeholder="add one"
-            onInput={(event) =>
-              setDraft({ ...draft, name: event.currentTarget.value })
+        <div class="edit-row edit-new">
+          <ItemFields
+            item={draft}
+            choices={choices}
+            placeholders={
+              main === "name"
+                ? { name: "add one", description: "what it covers" }
+                : { description: "add one" }
             }
-            class="field"
+            onChange={setDraft}
           />
-          {"description" in template ? (
-            <input
-              value={draft.description}
-              placeholder="what it covers"
-              onInput={(event) =>
-                setDraft({ ...draft, description: event.currentTarget.value })
-              }
-              class="field grow"
-            />
-          ) : null}
           <button class="btn plain" type="button" onClick={add}>
             <Plus /> add
           </button>
@@ -196,19 +255,25 @@ export function EditList({ decision, onAnswer, saving }) {
         {/* Taking the model's list untouched is a decision. */}
         <button
           class="btn"
-          disabled={items.length < min || clashes.length > 0 || saving}
-          onClick={() => onAnswer(items)}
+          disabled={
+            items.length < min || unfinished || clashes.length > 0 || saving
+          }
+          onClick={() => onAnswer(answer)}
         >
-          {same(items, suggested)
-            ? `Accept all ${items.length}`
-            : `Save ${items.length}`}
+          {!items.length && decision.constraints?.empty
+            ? decision.constraints.empty
+            : untouched
+              ? `Accept all ${items.length}`
+              : `Save ${items.length}`}
         </button>
         <span class="hint">
           {items.length < min
             ? `at least ${min}`
-            : clashes.length
-              ? `${unique}s must be unique: ${clashes.join(", ")}`
-              : ""}
+            : unfinished
+              ? `fill in or remove the blank ${main}`
+              : clashes.length
+                ? `${unique}s must be unique: ${clashes.join(", ")}`
+                : ""}
         </span>
       </div>
     </>

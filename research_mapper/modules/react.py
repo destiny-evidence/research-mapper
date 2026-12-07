@@ -414,6 +414,8 @@ def trace_of(
                 TraceCall(
                     index=idx,
                     tool=tool,
+                    # submit's arguments are the whole answer, shown as such already.
+                    args={} if tool == SUBMIT else args,
                     summary=summary,
                     outcome=None if observation is NOT_RUN else outcome,
                     failed=failed,

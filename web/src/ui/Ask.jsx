@@ -17,7 +17,7 @@ const label = (option) =>
 
 const BODIES = { edit_list: EditList, select_one: SelectOne, amounts: Amounts };
 
-export function Question({ decision, onAnswer, saving, sessionId }) {
+export function Question({ decision, onAnswer, saving, sessionId, offer }) {
   const Body = BODIES[decision.type] ?? SelectMany;
   return (
     <div class="decision">
@@ -27,6 +27,7 @@ export function Question({ decision, onAnswer, saving, sessionId }) {
         onAnswer={onAnswer}
         saving={saving}
         sessionId={sessionId}
+        offer={offer}
       />
     </div>
   );

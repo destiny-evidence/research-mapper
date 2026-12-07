@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import * as api from "../api.js";
 import { Plus, Remove, Spinner } from "./Icons.jsx";
 
@@ -53,7 +53,7 @@ const requested = (rows) =>
  * can be edited, removed and added, and each is run for its total and first page
  * before it can be sent.
  */
-export function Amounts({ decision, onAnswer, saving, sessionId }) {
+export function Amounts({ decision, onAnswer, saving, sessionId, offer }) {
   const constraints = decision.constraints ?? {};
   const max = constraints.max_amount;
   const editable = Boolean(constraints.allow_new);
@@ -61,7 +61,22 @@ export function Amounts({ decision, onAnswer, saving, sessionId }) {
   const [rows, setRows] = useState(() =>
     decision.options.map((option) => ({ ...option.value })),
   );
-  const [draft, setDraft] = useState({ text: "", running: false, error: null });
+  const [draft, setDraft] = useState({
+    text: editable ? (offer?.query ?? "") : "",
+    running: false,
+    error: null,
+  });
+  const addBox = useRef(null);
+
+  // A query picked from the agent's activity goes in the add box, to be run
+  // and added like any other. The box is above the activity, so it's brought
+  // into view.
+  useEffect(() => {
+    if (!editable || !offer?.query) return;
+    setDraft({ text: offer.query, running: false, error: null });
+    addBox.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+    addBox.current?.focus?.({ preventScroll: true });
+  }, [offer?.n]);
 
   const update = (i, change) =>
     setRows((current) =>
@@ -154,6 +169,7 @@ export function Amounts({ decision, onAnswer, saving, sessionId }) {
       {editable ? (
         <div class="actions" style="margin-top: 10px;">
           <input
+            ref={addBox}
             class="field grow mono"
             value={draft.text}
             placeholder="add a search, e.g. hpv AND (uptake OR coverage)"

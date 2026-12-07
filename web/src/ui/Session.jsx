@@ -400,8 +400,16 @@ export function Body({
   // sessions from before them, the loop the step paused with.
   const trajectory = turns.length ? thoughtsByCall(turns) : loop?.trajectory;
   // Every turn the agent took, where there are saved turns to show.
-  const explained = (text) =>
-    turns.length ? <AgentActivity turns={turns} /> : <Reasoning text={text} />;
+  // A query from the activity, offered to the search editor's add box. `n` makes
+  // the same query, picked again, an offer of its own.
+  const [offer, setOffer] = useState(null);
+  const use = (query) => setOffer((last) => ({ query, n: (last?.n ?? 0) + 1 }));
+  const explained = (text, onUse = null) =>
+    turns.length ? (
+      <AgentActivity turns={turns} onUse={onUse} />
+    ) : (
+      <Reasoning text={text} />
+    );
 
   if (row.state === "failed") {
     const other = Object.values(MAP_TAILS).find(
@@ -439,6 +447,7 @@ export function Body({
             decision={decision}
             sessionId={refs?.sessionId}
             saving={saving === decision.key}
+            offer={offer}
             onAnswer={(value) =>
               onAnswer(row.operation.id, decision.key, value)
             }
@@ -467,7 +476,7 @@ export function Body({
             </button>
           </div>
         ) : null}
-        {explained(suggestion?.reasoning)}
+        {explained(suggestion?.reasoning, use)}
       </>
     );
   }

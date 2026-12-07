@@ -621,6 +621,7 @@ def test_an_agent_steps_turns_are_served_as_they_were_saved(client, db, session)
                 {
                     "index": 0,
                     "tool": "run_query",
+                    "args": {"query": "hpv"},
                     "summary": "Ran hpv",
                     "outcome": "12 matches",
                     "failed": False,
@@ -634,6 +635,7 @@ def test_an_agent_steps_turns_are_served_as_they_were_saved(client, db, session)
                 {
                     "index": 1,
                     "tool": "submit",
+                    "args": {},
                     "summary": "Suggested 1 search query",
                     "outcome": None,
                     "failed": False,

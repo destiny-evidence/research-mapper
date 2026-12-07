@@ -57,6 +57,13 @@ describe('amounts', () => {
     expect(html).toContain('kept once')
   })
 
+  it('puts a query picked from the activity in the add box', () => {
+    const decision = { prompt: 'How many?', constraints: SPARSE, options: [{ id: '0', value: row() }] }
+    const offer = { query: 'title:hpv AND abstract:uptake', n: 1 }
+    const html = render(<Amounts decision={decision} onAnswer={() => {}} sessionId="s1" offer={offer} />)
+    expect(html).toContain('value="title:hpv AND abstract:uptake"')
+  })
+
   it('shows a fixed row, such as concept filters, without editing', () => {
     const decision = {
       prompt: 'How many?',

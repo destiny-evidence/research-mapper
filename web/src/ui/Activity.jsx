@@ -53,11 +53,31 @@ function Thought({ text }) {
   );
 }
 
-function Call({ call }) {
+// The agent's search tool: a query it ran can be taken into the user's list.
+const RUN_QUERY = "run_query";
+
+/** A query from this call the user can reuse, or null. */
+export const reusableQuery = (call) =>
+  call.tool === RUN_QUERY && !call.failed && call.outcome != null
+    ? (call.args?.query ?? null)
+    : null;
+
+function Call({ call, onUse }) {
   const running = call.outcome == null;
+  const query = onUse ? reusableQuery(call) : null;
   return (
     <li class={call.failed ? "activity-call failed" : "activity-call"}>
       <span class="activity-summary">{call.summary}</span>
+      {query ? (
+        <button
+          type="button"
+          class="link-button activity-use"
+          title="Put this search in the add box, to run and add it"
+          onClick={() => onUse(query)}
+        >
+          use
+        </button>
+      ) : null}
       {running ? (
         <span class="activity-outcome">
           <Spinner size={11} />
@@ -73,7 +93,7 @@ function Call({ call }) {
  * What an agent did, turn by turn: what it thought, the calls it made and
  * what came back. While it runs, a last row stands for the turn it is on.
  */
-export function Activity({ turns = [], running = false }) {
+export function Activity({ turns = [], running = false, onUse = null }) {
   if (!turns.length && !running) return null;
   const waiting =
     running && turns.every((turn) => turn.calls.every((c) => c.outcome != null));
@@ -84,7 +104,7 @@ export function Activity({ turns = [], running = false }) {
           <Thought text={turn.thought} />
           <ul class="activity-calls">
             {turn.calls.map((call) => (
-              <Call key={call.index} call={call} />
+              <Call key={call.index} call={call} onUse={onUse} />
             ))}
           </ul>
         </li>
@@ -100,7 +120,7 @@ export function Activity({ turns = [], running = false }) {
 }
 
 /** A finished agent step's turns, folded away until asked for. */
-export function AgentActivity({ turns = [] }) {
+export function AgentActivity({ turns = [], onUse = null }) {
   const [open, setOpen] = useState(false);
   if (!turns.length) return null;
   return (
@@ -118,7 +138,7 @@ export function AgentActivity({ turns = [] }) {
       </button>
       {open ? (
         <div class="reasoning-text">
-          <Activity turns={turns} />
+          <Activity turns={turns} onUse={onUse} />
         </div>
       ) : null}
     </div>

@@ -265,6 +265,7 @@ input, textarea, select {
 .activity-outcome { display: inline-flex; align-items: center; overflow-wrap: anywhere; }
 .activity-call.failed .activity-outcome { color: var(--red); }
 .activity-head[aria-expanded="false"] { border-bottom: 0; }
+.activity-use { flex-shrink: 0; }
 .activity-next { list-style: none; margin-left: -22px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .activity-head {
   display: flex; width: 100%; align-items: center; justify-content: space-between;

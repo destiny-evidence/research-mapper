@@ -151,3 +151,16 @@ def test_a_failed_call_shows_its_errors_message_not_the_traceback():
         "data center*: terms with no operator between them are combined with OR."
     )
     assert error_message("no traceback here") == "no traceback here"
+
+
+def test_a_call_carries_what_it_was_made_with_except_the_answer():
+    turns = trace_of(TRAJECTORY, describe_query_call)
+    assert turns[0].calls[1].args == {"query": "hpv AND (", "page": 2}
+
+    trajectory = {
+        "tool_name_0": "submit",
+        "tool_args_0": {"search_queries": [{}, {}]},
+        "observation_0": "Submitted.",
+    }
+    (call,) = trace_of(trajectory, describe_query_call)[0].calls
+    assert call.args == {}

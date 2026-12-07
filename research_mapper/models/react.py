@@ -54,6 +54,8 @@ class TraceCall(BaseModel):
     # The call's index in the run, as in a clarifying question's key.
     index: int
     tool: str
+    # What the call was made with, e.g. the query run; empty for the final answer.
+    args: dict[str, Any] = {}
     summary: str
     # None while the call is still running.
     outcome: str | None = None

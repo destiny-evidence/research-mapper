@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import render from 'preact-render-to-string'
-import { Activity, AgentActivity, thoughtsByCall } from '../src/ui/Activity.jsx'
+import { Activity, AgentActivity, reusableQuery, thoughtsByCall } from '../src/ui/Activity.jsx'
 
 const call = (index, extra) => ({
   index,
@@ -52,5 +52,32 @@ describe('activity', () => {
       thought_1: TURNS[0].thought,
       thought_2: 'Narrowing.',
     })
+  })
+})
+
+describe('using a query from the activity', () => {
+  const ran = (extra) => ({
+    index: 0,
+    tool: 'run_query',
+    args: { query: 'title:vaccine AND abstract:uptake', page: 1 },
+    summary: 'Ran title:vaccine AND abstract:uptake',
+    outcome: '371 matches',
+    failed: false,
+    ...extra,
+  })
+
+  it('offers a query the agent ran, and nothing else', () => {
+    expect(reusableQuery(ran())).toBe('title:vaccine AND abstract:uptake')
+    expect(reusableQuery(ran({ failed: true, outcome: 'refused' }))).toBeNull()
+    expect(reusableQuery(ran({ outcome: null }))).toBeNull()
+    expect(reusableQuery(ran({ tool: 'lookup_concepts' }))).toBeNull()
+    expect(reusableQuery(ran({ args: {} }))).toBeNull()
+  })
+
+  it('shows the button only where a query can be used', () => {
+    const turns = [{ turn: 0, thought: '', calls: [ran()] }]
+    expect(render(<Activity turns={turns} onUse={() => {}} />)).toContain('>use</button>')
+    // A finished step has nowhere to add it, so no handler and no button.
+    expect(render(<Activity turns={turns} />)).not.toContain('>use</button>')
   })
 })

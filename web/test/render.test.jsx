@@ -542,7 +542,10 @@ describe('Suggest again', () => {
     )
     expect(html).toContain('Higher recall')
     expect(html).toContain('Higher precision')
-    expect(html).toMatch(/aria-pressed="true"[^>]*>Balanced</)
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Start fresh</)
+    expect(html).toContain('title="A new suggestion from scratch')
+    // Said in full, not only on hover.
+    expect(html).toContain('>A new suggestion from scratch, without steering and without the last one.<')
 
     const steered = row({
       regenerate: true,

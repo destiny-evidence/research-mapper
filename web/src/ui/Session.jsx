@@ -377,6 +377,14 @@ function Result({ result }) {
   );
 }
 
+// The unsteered option: no guidance, and nothing carried over from the last
+// suggestion, so the agent drafts from scratch.
+const START_FRESH = {
+  value: null,
+  label: "Start fresh",
+  detail: "A new suggestion from scratch, without steering and without the last one",
+};
+
 /** What a step shows when it is open. */
 export function Body({
   row,
@@ -400,13 +408,13 @@ export function Body({
   // The thought behind each clarifying question: from the saved turns, or for
   // sessions from before them, the loop the step paused with.
   const trajectory = turns.length ? thoughtsByCall(turns) : loop?.trajectory;
-  // Every turn the agent took, where there are saved turns to show.
   // A query from the activity, offered to the search editor's add box. `n` makes
   // the same query, picked again, an offer of its own.
   const [offer, setOffer] = useState(null);
   // Which way "Suggest again" steers the next suggestion; null is unsteered.
   const [nudge, setNudge] = useState(null);
   const use = (query) => setOffer((last) => ({ query, n: (last?.n ?? 0) + 1 }));
+  // Every turn the agent took, where there are saved turns to show.
   const explained = (text, onUse = null) =>
     turns.length ? (
       <AgentActivity turns={turns} onUse={onUse} />
@@ -472,13 +480,14 @@ export function Body({
           <div class="actions">
             {row.nudges ? (
               <div class="nudges" role="group" aria-label="steer the next suggestion">
-                {[{ value: null, label: "Balanced" }, ...row.nudges].map(
+                {[START_FRESH, ...row.nudges].map(
                   (option) => (
                     <button
                       type="button"
                       key={option.label}
                       class={`nudge ${nudge === option.value ? "on" : ""}`}
                       aria-pressed={nudge === option.value}
+                      title={option.detail}
                       onClick={() => setNudge(option.value)}
                     >
                       {option.label}
@@ -502,6 +511,12 @@ export function Body({
             {nudgedFor(row.operation) ? (
               <span class="hint">Suggested {nudgedFor(row.operation)}.</span>
             ) : null}
+          </div>
+        ) : null}
+        {row.regenerate && row.nudges ? (
+          // What the chosen option will do, in full, before it's pressed.
+          <div class="hint">
+            {[START_FRESH, ...row.nudges].find((o) => o.value === nudge)?.detail}.
           </div>
         ) : null}
         {explained(suggestion?.reasoning, use)}

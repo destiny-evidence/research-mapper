@@ -198,6 +198,34 @@ def test_regenerate_ignores_the_stored_suggestions(
     assert [query.query for query in stored.queries] == [B["query"]]
 
 
+def test_suggesting_again_can_be_steered_relative_to_the_last_suggestion(
+    db, ctx, operation, monkeypatch, session_factory
+):
+    first = suggest_queries(monkeypatch, A)
+    with pytest.raises(NeedsInput):
+        sparse_query.EnhanceSparseQuery().run(ctx, sparse_query.SparseQueryParams())
+    assert first[0]["guidance"] == "", "an unsteered suggestion has no guidance"
+
+    again = suggest_queries(monkeypatch, B)
+    steered = make_operation(
+        db,
+        db.get(ResearchSession, operation.research_session_id),
+        db.get(User, operation.created_by_id),
+        type="enhance_sparse_query",
+        params={"regenerate": True, "nudge": "recall"},
+    )
+    with pytest.raises(NeedsInput):
+        sparse_query.EnhanceSparseQuery().run(
+            EvidenceMapContext(steered.id, session_factory),
+            sparse_query.SparseQueryParams(regenerate=True, nudge="recall"),
+        )
+
+    guidance = again[0]["guidance"]
+    assert "higher recall" in guidance
+    # Relative to what it replaces: the earlier queries, with totals and amounts.
+    assert f"- {A['query']} (matches 1000, took 200)" in guidance
+
+
 def test_screening_criteria_are_suggested_then_edited(
     db, ctx, operation, restart, monkeypatch
 ):

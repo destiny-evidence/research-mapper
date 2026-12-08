@@ -2,7 +2,7 @@
 
 import builtins
 import logging
-from typing import ClassVar
+from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ValidationError
 
@@ -11,6 +11,7 @@ from research_mapper.engine.registry import Step
 from research_mapper.engine.views import AskSpec
 from research_mapper.models.common import UserQuery
 from research_mapper.models.sparse_search import MAX_RETRIEVABLE, SearchQuery
+from research_mapper.modules.sparse_search import guidance_for
 from research_mapper.taxonomy import RepoCommunity
 from research_mapper.workflows.evidence_map import artifacts
 from research_mapper.workflows.evidence_map.agent_loop import AgentLoop
@@ -26,6 +27,8 @@ class SparseQueryParams(BaseModel):
     """Inputs to enhance_sparse_query."""
 
     regenerate: bool = False
+    # Steer a regenerated suggestion, relative to the one it replaces.
+    nudge: Literal["recall", "precision"] | None = None
 
 
 class EnhanceSparseQuery(Step[SparseQueryParams, EvidenceMapContext]):
@@ -47,13 +50,19 @@ class EnhanceSparseQuery(Step[SparseQueryParams, EvidenceMapContext]):
             generator = SparseQueryGenerator()
             user_query = UserQuery(query=ctx.research_session.question)
             community = RepoCommunity(ctx.research_session.community)
+            # Read before it's replaced: a steer is relative to what came before.
+            previous = ctx.get_artifact(artifacts.SUGGESTED_SEARCH_QUERIES)
+            guidance = guidance_for(params.nudge, previous.queries if previous else [])
             # A turn at a time, each saved as it comes: the UI shows them while the
             # agent works, and a restarted worker carries on from the last.
             with reroll(seed):
                 prediction = AgentLoop(
                     ctx,
                     lambda step: generator.resume(
-                        step, user_query=user_query, community=community
+                        step,
+                        user_query=user_query,
+                        community=community,
+                        guidance=guidance,
                     ),
                 ).run()
             return artifacts.SearchQueries(

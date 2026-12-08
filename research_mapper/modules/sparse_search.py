@@ -63,7 +63,11 @@ class SparseQueryGenerator(dspy.Module):
         return result
 
     def resume(
-        self, call: AgentCall | None, user_query: UserQuery, community: RepoCommunity
+        self,
+        call: AgentCall | None,
+        user_query: UserQuery,
+        community: RepoCommunity,
+        guidance: str = "",
     ) -> AgentCall | dspy.Prediction:
         """
         Advances a run by one call, as ResumableReAct.resume does: `call` is the call
@@ -79,7 +83,7 @@ class SparseQueryGenerator(dspy.Module):
             tools=[runner.run_query],
             max_iters=self.max_iters,
         )
-        result = agent.resume(call, original_query=user_query)
+        result = agent.resume(call, original_query=user_query, guidance=guidance)
         if isinstance(result, AgentCall):
             return result
         queries = _counted(result.search_queries, runner)
@@ -98,6 +102,42 @@ class SparseQueryGenerator(dspy.Module):
             if call is not None:
                 _remember_totals(self._runner, call.trajectory)
         return self._runner
+
+
+# Ways a user can steer a fresh suggestion, relative to the one before it.
+NUDGES: dict[str, str] = {
+    "recall": (
+        "Aim for higher recall: find more of the relevant evidence, accepting that "
+        "more of what's found will turn out irrelevant. Broaden terms (synonyms, word "
+        "families, abstract: as well as title:), add queries for parts of the "
+        "question the earlier suggestion missed, and take more of each query's "
+        "results."
+    ),
+    "precision": (
+        "Aim for higher precision: keep to evidence clearly on the question, "
+        "accepting that some relevant work will be missed. Narrow with title:, "
+        "phrases and AND, drop queries whose later pages drift off topic, and take "
+        "fewer of each query's results."
+    ),
+}
+
+
+def guidance_for(nudge: str | None, previous: list[SearchQuery]) -> str:
+    """
+    What to tell the agent when the user asks for a suggestion steered one way: the
+    steer, and the earlier suggestion it's relative to. Empty without a steer.
+    """
+    if nudge is None:
+        return ""
+    lines = [NUDGES[nudge]]
+    if previous:
+        lines.append("The earlier suggestion was:")
+        lines += [
+            f"- {query.query} (matches {query.total if query.total is not None else '?'}"
+            f", took {query.amount if query.amount is not None else '?'})"
+            for query in previous
+        ]
+    return "\n".join(lines)
 
 
 def _remember_totals(runner: QueryRunner, trajectory: dict) -> None:

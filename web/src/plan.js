@@ -5,6 +5,19 @@ export const PLAN = [
     mode: "sparse",
     title: "Draft and test search queries",
     regenerate: true,
+    // Ways to steer "Suggest again", relative to the last suggestion.
+    nudges: [
+      {
+        value: "recall",
+        label: "Higher recall",
+        detail: "Broader than the current suggestion: more of the relevant evidence, and more to screen",
+      },
+      {
+        value: "precision",
+        label: "Higher precision",
+        detail: "Tighter than the current suggestion: less to screen, but some relevant evidence missed",
+      },
+    ],
   },
   {
     type: "retrieve_sparse_evidence",

@@ -532,6 +532,39 @@ describe('Suggest again', () => {
     expect(html).toContain('Suggest again')
   })
 
+  it('lets the query step steer its next suggestion', () => {
+    const nudges = [
+      { value: 'recall', label: 'Higher recall' },
+      { value: 'precision', label: 'Higher precision' },
+    ]
+    const html = render(
+      <Body row={row({ regenerate: true, nudges })} artifact={() => null} refs={{}} onAnswer={() => {}} />,
+    )
+    expect(html).toContain('Higher recall')
+    expect(html).toContain('Higher precision')
+    expect(html).toMatch(/aria-pressed="true"[^>]*>Start fresh</)
+    expect(html).toContain('title="A new suggestion from scratch')
+    // Said in full, not only on hover.
+    expect(html).toContain('>A new suggestion from scratch, without steering and without the last one.<')
+
+    const steered = row({
+      regenerate: true,
+      nudges,
+      operation: { id: 'op', decisions: [], pending_questions: [], params: { regenerate: true, nudge: 'recall' } },
+    })
+    expect(render(<Body row={steered} artifact={() => null} refs={{}} onAnswer={() => {}} />)).toContain(
+      'Suggested for higher recall.',
+    )
+  })
+
+  it('offers no steer on a step without one', () => {
+    const html = render(
+      <Body row={row({ type: 'generate_screening_criteria', regenerate: true })} artifact={() => null} refs={{}} onAnswer={() => {}} />,
+    )
+    expect(html).toContain('Suggest again')
+    expect(html).not.toContain('Higher recall')
+  })
+
   it('does not offer it on a step that does not', () => {
     const html = render(<Body row={row()} artifact={() => null} refs={{}} onAnswer={() => {}} />)
     expect(html).not.toContain('Suggest again')

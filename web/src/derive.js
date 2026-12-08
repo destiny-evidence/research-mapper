@@ -34,13 +34,14 @@ const count = new Intl.NumberFormat("en");
 
 // One formatter per step type, with a generic fallback.
 const RESULT = {
-  enhance_sparse_query: (r) =>
+  enhance_sparse_query: (r, operation) =>
     r.chosen == null
       ? `selected ${r.selected} of ${r.suggested}`
       : join([
           `${r.chosen} of ${plural(r.suggested, "search", "searches")}`,
           `${count.format(r.requested ?? 0)} requested`,
           r.skipped ? `${r.skipped} skipped` : null,
+          nudgedFor(operation),
         ]),
   generate_screening_criteria: (r) =>
     r.selected ? plural(r.selected, "criterion", "criteria") : "no criteria",
@@ -74,6 +75,12 @@ const RESULT = {
     join([`${r.mapped} placed`, r.failed ? `${r.failed} failed` : null]),
   generate_taxonomy_map: (r) =>
     join([`${r.mapped} placed`, r.dropped ? `${r.dropped} dropped` : null]),
+};
+
+/** "for higher recall", where a suggestion was steered; null otherwise. */
+export const nudgedFor = (operation) => {
+  const nudge = operation?.params?.nudge;
+  return nudge ? `for higher ${nudge}` : null;
 };
 
 const join = (parts) => parts.filter(Boolean).join(" · ");

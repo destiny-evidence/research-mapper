@@ -67,6 +67,10 @@ class SuggestSearchQueries(dspy.Signature):
     original_query: UserQuery = dspy.InputField(
         desc="The user's original query/question."
     )
+    guidance: str = dspy.InputField(
+        desc="Direction from the user for this attempt, if any. Follow it over the "
+        "general advice where they conflict."
+    )
     search_queries: list[QuerySuggestion] = dspy.OutputField(
         desc="The queries to run, each tested with run_query, with how many of its "
         "results to take forward and why."

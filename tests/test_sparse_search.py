@@ -147,3 +147,39 @@ def test_a_resumed_run_takes_totals_from_the_queries_it_already_ran(monkeypatch)
     assert [(q.query, q.total) for q in result.search_queries] == [
         ("hpv AND refusal", 30)
     ]
+
+
+def test_guidance_names_the_steer_and_what_it_is_relative_to():
+    previous = [
+        sparse_search.SearchQuery(query="hpv AND uptake", total=1500, amount=300),
+        sparse_search.SearchQuery(query="hpv AND refusal"),
+    ]
+
+    assert sparse_search.guidance_for(None, previous) == ""
+    precise = sparse_search.guidance_for("precision", previous)
+    assert precise.startswith("Aim for higher precision")
+    assert "- hpv AND uptake (matches 1500, took 300)" in precise
+    assert "- hpv AND refusal (matches ?, took ?)" in precise
+    assert sparse_search.guidance_for("recall", []) == sparse_search.NUDGES["recall"]
+
+
+def test_guidance_reaches_the_agent(monkeypatch):
+    seen: list = []
+
+    class React:
+        def __init__(self, signature, tools, max_iters):
+            pass
+
+        def resume(self, call, **inputs):
+            seen.append(inputs)
+            return dspy.Prediction(search_queries=[], reasoning="", trajectory={})
+
+    monkeypatch.setattr(sparse_search, "ResumableReAct", React)
+    SparseQueryGenerator().resume(
+        None,
+        user_query=UserQuery(query="q"),
+        community=RepoCommunity.HPV,
+        guidance="Aim for higher recall",
+    )
+
+    assert seen[0]["guidance"] == "Aim for higher recall"

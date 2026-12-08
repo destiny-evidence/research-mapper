@@ -12,6 +12,7 @@ import {
   REFERENCE_VIEWS,
   referenceStamp,
   unplacedBecause,
+  nudgedFor,
 } from "../derive.js";
 import { downloadRecord } from "../record.js";
 import { usePoll } from "../poll.js";
@@ -403,6 +404,8 @@ export function Body({
   // A query from the activity, offered to the search editor's add box. `n` makes
   // the same query, picked again, an offer of its own.
   const [offer, setOffer] = useState(null);
+  // Which way "Suggest again" steers the next suggestion; null is unsteered.
+  const [nudge, setNudge] = useState(null);
   const use = (query) => setOffer((last) => ({ query, n: (last?.n ?? 0) + 1 }));
   const explained = (text, onUse = null) =>
     turns.length ? (
@@ -467,13 +470,38 @@ export function Body({
         />
         {row.regenerate ? (
           <div class="actions">
+            {row.nudges ? (
+              <div class="nudges" role="group" aria-label="steer the next suggestion">
+                {[{ value: null, label: "Balanced" }, ...row.nudges].map(
+                  (option) => (
+                    <button
+                      type="button"
+                      key={option.label}
+                      class={`nudge ${nudge === option.value ? "on" : ""}`}
+                      aria-pressed={nudge === option.value}
+                      onClick={() => setNudge(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  ),
+                )}
+              </div>
+            ) : null}
             <button
               class="btn plain"
               disabled={saving !== null}
-              onClick={() => onStart(row.type, { regenerate: true })}
+              onClick={() =>
+                onStart(
+                  row.type,
+                  nudge ? { regenerate: true, nudge } : { regenerate: true },
+                )
+              }
             >
               Suggest again
             </button>
+            {nudgedFor(row.operation) ? (
+              <span class="hint">Suggested {nudgedFor(row.operation)}.</span>
+            ) : null}
           </div>
         ) : null}
         {explained(suggestion?.reasoning, use)}

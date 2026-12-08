@@ -56,6 +56,12 @@ describe('summarise', () => {
     expect(summarise(operation('generate_screening_criteria', { result }))).toBe('6 criteria')
   })
 
+  it('says which way a query suggestion was steered', () => {
+    const result = { suggested: 3, chosen: 2, requested: 500, version: 1 }
+    const steered = operation('enhance_sparse_query', { result, params: { regenerate: true, nudge: 'precision' } })
+    expect(summarise(steered)).toBe('2 of 3 searches · 500 requested · for higher precision')
+  })
+
   it('says when screening was skipped', () => {
     const none = { suggested: 5, selected: 0 }
     expect(summarise(operation('generate_screening_criteria', { result: none }))).toBe('no criteria')

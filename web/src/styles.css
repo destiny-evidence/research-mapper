@@ -329,6 +329,10 @@ input, textarea, select {
 .actions { display: flex; align-items: center; gap: 12px; margin-top: 15px; flex-wrap: wrap; }
 
 /* A fork in the plan: two ways to build the map, and starting one is the choice. */
+.nudges { display: inline-flex; border: 1px solid var(--line); }
+.nudge { border: 0; border-right: 1px solid var(--line); background: var(--panel); padding: 5px 10px; font-size: 12px; color: var(--text); cursor: pointer; }
+.nudge:last-child { border-right: 0; }
+.nudge.on { background: var(--amber-bg); color: var(--amber-ink); font-weight: 600; }
 .choices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
 .choice {
   display: flex; flex-direction: column; gap: 5px;

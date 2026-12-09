@@ -25,6 +25,22 @@ describe('EditList', () => {
     constraints: { min: 2, allow_new: true, unique: 'name' },
   })
 
+  it('offers no add row once the list holds its most, and says why', () => {
+    const capped = { ...decision(subtopics('A', 'B', 'C')), constraints: { min: 3, max: 3, allow_new: true } }
+    const html = render(<EditList decision={capped} onAnswer={noop} saving={false} />)
+    expect(html).not.toContain('edit-new')
+    expect(html).toContain('At most 3: remove one before adding another.')
+  })
+
+  it('offers the add row below its most, and always without one', () => {
+    const below = { ...decision(subtopics('A', 'B')), constraints: { min: 2, max: 3, allow_new: true } }
+    const html = render(<EditList decision={below} onAnswer={noop} saving={false} />)
+    expect(html).toContain('edit-new')
+    expect(html).not.toContain('At most')
+    const uncapped = render(<EditList decision={decision(subtopics('A', 'B', 'C', 'D'))} onAnswer={noop} saving={false} />)
+    expect(uncapped).toContain('edit-new')
+  })
+
   it('refuses to save names that repeat, and says which', () => {
     const html = render(
       <EditList decision={decision(subtopics('School', 'Clinic', 'School'))} onAnswer={noop} saving={false} />,

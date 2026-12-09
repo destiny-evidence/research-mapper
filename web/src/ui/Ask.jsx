@@ -186,6 +186,7 @@ export function EditList({ decision, onAnswer, saving }) {
   const [items, setItems] = useState(suggested);
   const allowNew = Boolean(decision.constraints?.allow_new);
   const min = decision.constraints?.min ?? 0;
+  const max = decision.constraints?.max;
   const unique = decision.constraints?.unique;
   const choices = decision.constraints?.choices ?? {};
 
@@ -205,6 +206,9 @@ export function EditList({ decision, onAnswer, saving }) {
   const answer = untouched ? items : items.map(trimmed);
   const clashes = unique ? repeated(answer, unique) : [];
   const unfinished = answer.some((item) => !item[main]);
+  // At the most the question takes: adding waits on a removal.
+  const full = max != null && items.length >= max;
+  const over = max != null && items.length > max;
 
   const add = () => {
     if (!draft[main]?.trim()) return;
@@ -235,7 +239,11 @@ export function EditList({ decision, onAnswer, saving }) {
           </div>
         ))}
       </div>
-      {allowNew ? (
+      {allowNew && full ? (
+        <div class="hint edit-full">
+          At most {max}: remove one before adding another.
+        </div>
+      ) : allowNew ? (
         <div class="edit-row edit-new">
           <ItemFields
             item={draft}
@@ -257,7 +265,11 @@ export function EditList({ decision, onAnswer, saving }) {
         <button
           class="btn"
           disabled={
-            items.length < min || unfinished || clashes.length > 0 || saving
+            items.length < min ||
+            over ||
+            unfinished ||
+            clashes.length > 0 ||
+            saving
           }
           onClick={() => onAnswer(answer)}
         >
@@ -281,11 +293,13 @@ export function EditList({ decision, onAnswer, saving }) {
         <span class="hint">
           {items.length < min
             ? `at least ${min}`
-            : unfinished
-              ? `fill in or remove the blank ${main}`
-              : clashes.length
-                ? `${unique}s must be unique: ${clashes.join(", ")}`
-                : ""}
+            : over
+              ? `at most ${max}`
+              : unfinished
+                ? `fill in or remove the blank ${main}`
+                : clashes.length
+                  ? `${unique}s must be unique: ${clashes.join(", ")}`
+                  : ""}
         </span>
       </div>
     </>

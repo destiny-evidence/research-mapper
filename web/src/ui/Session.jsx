@@ -157,9 +157,12 @@ export function Session({ id }) {
 
   const answer = async (operationId, key, value) => {
     setSaving(key);
+    setProblem(null);
     try {
       await api.respond(operationId, { [key]: value });
       refresh();
+    } catch (failure) {
+      setProblem(`Could not save your answer: ${failure.message}`);
     } finally {
       setSaving(null);
     }

@@ -323,6 +323,7 @@ input, textarea, select {
 .edit-title { width: 220px; max-width: 100%; color: var(--ink); }
 .edit-text { flex: 1 1 280px; min-width: 0; resize: vertical; field-sizing: content; font-family: inherit; }
 .edit-new { border-bottom: 0; }
+.edit-full { padding: 8px 0; }
 .edit-drop { background: none; border: 0; padding: 3px 0 0; display: flex; flex-shrink: 0; }
 .option-label { font-size: 13px; color: var(--ink); }
 

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import * as api from "../api.js";
+import { useEdits } from "../history.js";
 import { Plus, Remove, Spinner } from "./Icons.jsx";
+import { Undo } from "./Undo.jsx";
 
 const fmt = new Intl.NumberFormat();
 
@@ -58,9 +60,13 @@ export function Amounts({ decision, onAnswer, saving, sessionId, offer }) {
   const max = constraints.max_amount;
   const editable = Boolean(constraints.allow_new);
   const field = constraints.unique ?? constraints.match ?? "query";
-  const [rows, setRows] = useState(() =>
-    decision.options.map((option) => ({ ...option.value })),
+  const edits = useEdits(
+    () => decision.options.map((option) => ({ ...option.value })),
+    answerOf,
   );
+  const rows = edits.value;
+  // Results and typing land without a step to undo; removing and adding record one.
+  const setRows = edits.set;
   const [draft, setDraft] = useState({
     text: editable ? (offer?.query ?? "") : "",
     running: false,
@@ -120,17 +126,20 @@ export function Amounts({ decision, onAnswer, saving, sessionId, offer }) {
     setDraft({ ...draft, running: true, error: null });
     try {
       const { total, preview, reachable } = await run(text);
-      setRows((current) => [
-        ...current,
-        {
-          [field]: text,
-          total,
-          amount: reachable,
-          rationale: "",
-          preview,
-          open: true,
-        },
-      ]);
+      edits.change(
+        (current) => [
+          ...current,
+          {
+            [field]: text,
+            total,
+            amount: reachable,
+            rationale: "",
+            preview,
+            open: true,
+          },
+        ],
+        `add “${text}”`,
+      );
       setDraft({ text: "", running: false, error: null });
     } catch (failure) {
       setDraft({
@@ -161,7 +170,10 @@ export function Amounts({ decision, onAnswer, saving, sessionId, offer }) {
             }
             onToggle={() => update(i, { open: !row.open })}
             onRemove={() =>
-              setRows(rows.filter((_, index) => index !== i))
+              edits.change(
+                rows.filter((_, index) => index !== i),
+                `remove “${row[field]}”`,
+              )
             }
           />
         ))}
@@ -197,6 +209,11 @@ export function Amounts({ decision, onAnswer, saving, sessionId, offer }) {
         >
           Retrieve up to {fmt.format(requested(rows))}
         </button>
+        {/* A search still landing writes back by row: undoing under it could misplace it. */}
+        <Undo
+          edits={edits}
+          busy={draft.running || rows.some((row) => row.running)}
+        />
         <span class="hint">
           {blocked ??
             (rows.length > 1

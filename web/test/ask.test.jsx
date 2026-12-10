@@ -25,6 +25,12 @@ describe('EditList', () => {
     constraints: { min: 2, allow_new: true, unique: 'name' },
   })
 
+  it('starts with nothing to undo or reset', () => {
+    const html = render(<EditList decision={decision(subtopics('A', 'B'))} onAnswer={noop} saving={false} />)
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Undo</)
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Reset to suggested</)
+  })
+
   it('offers no add row once the list holds its most, and says why', () => {
     const capped = { ...decision(subtopics('A', 'B', 'C')), constraints: { min: 3, max: 3, allow_new: true } }
     const html = render(<EditList decision={capped} onAnswer={noop} saving={false} />)

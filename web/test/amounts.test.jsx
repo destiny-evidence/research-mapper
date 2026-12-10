@@ -57,6 +57,13 @@ describe('amounts', () => {
     expect(html).toContain('kept once')
   })
 
+  it('starts with nothing to undo or reset', () => {
+    const decision = { prompt: 'How many?', constraints: SPARSE, options: [{ id: '0', value: row() }] }
+    const html = render(<Amounts decision={decision} onAnswer={() => {}} sessionId="s1" />)
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Undo</)
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>Reset to suggested</)
+  })
+
   it('puts a query picked from the activity in the add box', () => {
     const decision = { prompt: 'How many?', constraints: SPARSE, options: [{ id: '0', value: row() }] }
     const offer = { query: 'title:hpv AND abstract:uptake', n: 1 }

@@ -1,6 +1,8 @@
 import { useState } from "preact/hooks";
+import { useEdits } from "../history.js";
 import { Tick, Remove, Plus } from "./Icons.jsx";
 import { Amounts } from "./Amounts.jsx";
+import { Undo } from "./Undo.jsx";
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -183,7 +185,8 @@ function ItemFields({ item, choices, placeholders = {}, onChange }) {
 
 export function EditList({ decision, onAnswer, saving }) {
   const suggested = decision.options.map((option) => option.value);
-  const [items, setItems] = useState(suggested);
+  const edits = useEdits(suggested);
+  const items = edits.value;
   const allowNew = Boolean(decision.constraints?.allow_new);
   const min = decision.constraints?.min ?? 0;
   const max = decision.constraints?.max;
@@ -212,7 +215,7 @@ export function EditList({ decision, onAnswer, saving }) {
 
   const add = () => {
     if (!draft[main]?.trim()) return;
-    setItems([...items, trimmed(draft)]);
+    edits.change([...items, trimmed(draft)], `add “${draft[main].trim()}”`);
     setDraft(blank);
   };
 
@@ -224,15 +227,27 @@ export function EditList({ decision, onAnswer, saving }) {
             <ItemFields
               item={item}
               choices={choices}
-              onChange={(next) =>
-                setItems(items.map((old, index) => (index === i ? next : old)))
-              }
+              onChange={(next) => {
+                const all = items.map((old, index) => (index === i ? next : old));
+                // Switching a choice is a step worth undoing; typing isn't.
+                const switched = Object.keys(choices).find(
+                  (key) => next[key] !== item[key],
+                );
+                if (switched)
+                  edits.change(all, `“${item[main]}” to ${next[switched]}`);
+                else edits.set(all);
+              }}
             />
             <button
               type="button"
               class="edit-drop"
               aria-label={`remove ${item[main]}`}
-              onClick={() => setItems(items.filter((_, index) => index !== i))}
+              onClick={() =>
+                edits.change(
+                  items.filter((_, index) => index !== i),
+                  `remove “${item[main]}”`,
+                )
+              }
             >
               <Remove />
             </button>
@@ -290,6 +305,7 @@ export function EditList({ decision, onAnswer, saving }) {
             {decision.constraints.empty}
           </button>
         ) : null}
+        <Undo edits={edits} />
         <span class="hint">
           {items.length < min
             ? `at least ${min}`

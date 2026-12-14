@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import render from 'preact-render-to-string'
-import { Amounts, answerOf, blockedBy, clampAmount, retrievableOf } from '../src/ui/Amounts.jsx'
+import { Amounts, answerOf, blockedBy, clampAmount, queryRows, retrievableOf } from '../src/ui/Amounts.jsx'
 import { amountText } from '../src/ui/artifacts/Queries.jsx'
 
 const SPARSE = { min: 1, unique: 'query', allow_new: true, max_amount: 10000 }
@@ -11,6 +11,12 @@ describe('amounts', () => {
     expect(retrievableOf(row({ total: 37412 }), 10000)).toBe(10000)
     expect(retrievableOf(row({ total: 40 }), 10000)).toBe(40)
     expect(retrievableOf(row({ total: null }), 10000)).toBeNull()
+  })
+
+  it('gives a query at least two lines, and more as it grows', () => {
+    expect(queryRows('')).toBe(2)
+    expect(queryRows('hpv')).toBe(2)
+    expect(queryRows('x'.repeat(300))).toBe(5)
   })
 
   it('keeps a typed amount whole and within what the row reaches', () => {
@@ -46,7 +52,7 @@ describe('amounts', () => {
     }
     const html = render(<Amounts decision={decision} onAnswer={() => {}} sessionId="s1" />)
     // The agent's own suggestions can be edited and removed, not only added to.
-    expect(html).toContain('value="hpv"')
+    expect(html).toMatch(/<textarea[^>]*aria-label="search"[^>]*>hpv<\/textarea>/)
     expect(html).toContain('aria-label="remove hpv"')
     expect(html).toContain('aria-label="remove hpv AND refusal"')
     expect(html).toContain('Matches 37,412')
@@ -68,7 +74,7 @@ describe('amounts', () => {
     const decision = { prompt: 'How many?', constraints: SPARSE, options: [{ id: '0', value: row() }] }
     const offer = { query: 'title:hpv AND abstract:uptake', n: 1 }
     const html = render(<Amounts decision={decision} onAnswer={() => {}} sessionId="s1" offer={offer} />)
-    expect(html).toContain('value="title:hpv AND abstract:uptake"')
+    expect(html).toContain('>title:hpv AND abstract:uptake</textarea>')
   })
 
   it('shows a fixed row, such as concept filters, without editing', () => {

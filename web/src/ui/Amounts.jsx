@@ -6,6 +6,18 @@ import { Undo } from "./Undo.jsx";
 
 const fmt = new Intl.NumberFormat();
 
+// Roughly the lines a query takes, for browsers that can't size a box to its text.
+export const queryRows = (text) =>
+  Math.max(2, Math.ceil((text?.length ?? 0) / 70));
+
+// Enter runs the search, as a query is one line however long; Shift+Enter
+// still breaks a line, for laying out a long one.
+const onEnter = (run) => (event) => {
+  if (event.key !== "Enter" || event.shiftKey) return;
+  event.preventDefault();
+  run();
+};
+
 // What the editor keeps on a row for itself, never sent as part of the answer.
 const LOCAL = ["preview", "error", "running", "open"];
 
@@ -180,15 +192,16 @@ export function Amounts({ decision, onAnswer, saving, sessionId, offer }) {
       </div>
       {editable ? (
         <div class="actions" style="margin-top: 10px;">
-          <input
+          <textarea
             ref={addBox}
-            class="field grow mono"
+            class="field mono query-box"
+            rows={queryRows(draft.text)}
             value={draft.text}
             placeholder="add a search, e.g. hpv AND (uptake OR coverage)"
             onInput={(event) =>
               setDraft({ ...draft, text: event.currentTarget.value })
             }
-            onKeyDown={(event) => event.key === "Enter" && add()}
+            onKeyDown={onEnter(add)}
           />
           <button
             class="btn plain"
@@ -242,12 +255,13 @@ function AmountRow({
     <div class="edit-row amount-row">
       <div class="grow">
         {editable ? (
-          <input
-            class="field mono amount-query"
+          <textarea
+            class="field mono query-box"
+            rows={queryRows(row[field])}
             value={row[field]}
             aria-label="search"
             onInput={(event) => onText(event.currentTarget.value)}
-            onKeyDown={(event) => event.key === "Enter" && onRun()}
+            onKeyDown={onEnter(onRun)}
           />
         ) : (
           <div class="edit-name">{row[field]}</div>
